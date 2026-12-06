@@ -143,6 +143,7 @@ const EDIT_SPEC={
  ideas:[["title","عنوان الفكرة","text",true],["status","الحالة","select",[["inbox","واردة"],["review","قيد الدراسة"],["converted","تم تحويلها"]]],["description","التفاصيل","textarea"]]
 };
 const KIND_AR={projects:"مشروع",tasks:"مهمة",followups:"متابعة",ideas:"فكرة"};
+const KIND_SINGLE={projects:"project",tasks:"task",followups:"followup",ideas:"idea"};
 const KIND_PAGE={project:"projects",task:"tasks",followup:"followups",idea:"ideas"};
 function editorField(f,value){
  const [k,labelText,type,extra]=f,id="ed-"+k;
@@ -167,11 +168,11 @@ function openEditor(kind,id){
   try{
    if(row){
     await request(`${kind}?id=eq.${encodeURIComponent(row.id)}`,"PATCH",{...data,updated_at:new Date().toISOString()});
-    await logActivity("تعديل "+KIND_AR[kind],kind,row.id);
+    await logActivity("تعديل "+KIND_AR[kind],KIND_SINGLE[kind],row.id);
    }else{
     const defaults={projects:{status:"active"},tasks:{status:"new",priority:"medium"},followups:{status:"waiting"},ideas:{status:"inbox"}}[kind];
     await request(kind,"POST",{...defaults,...data,owner_id:user.id});
-    await logActivity("إضافة "+KIND_AR[kind],kind);
+    await logActivity("إضافة "+KIND_AR[kind],KIND_SINGLE[kind]);
    }
    closeSheet();toast(row?"تم التحديث":"تمت الإضافة");await refresh();
   }catch(x){toast(x.message)}
