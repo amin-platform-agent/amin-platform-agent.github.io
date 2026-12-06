@@ -27,3 +27,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .week-list b{color:var(--purple)}
 #backup-file{margin:10px 0;color:var(--muted);font-size:12px}
 @media(max-width:650px){.cal-cell{min-height:42px;font-size:12px}.cal-grid{gap:4px}}
+
+@media(max-width:650px){.eyebrow{font-size:9px;letter-spacing:.8px;white-space:nowrap}.date-hint{font-size:10px;margin:2px 0 0;grid-column:1/-1}}
+.date-hint{grid-column:1/-1}
