@@ -1,0 +1,436 @@
+/* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
+const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
+const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
+const APP_VERSION = "2.3.0";
+const SESSION_KEY = "amin_session";
+const $ = (s)=>document.querySelector(s);
+const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"]];
+const STATUS_AR={active:"نشط",paused:"متوقف مؤقتًا",completed:"مكتمل",new:"جديدة",in_progress:"قيد التنفيذ",waiting:"بانتظار الرد",cancelled:"ملغاة",needs_response:"تحتاج ردًا",scheduled:"مجدولة",inbox:"واردة",review:"قيد الدراسة",converted:"تم تحويلها"};
+const PRIORITY_AR={critical:"حرجة",high:"عالية",medium:"متوسطة",low:"منخفضة"};
+const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
+let token=null, refreshToken=null, user=null, current="overview", cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]}, lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
+
+function authStore(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null")}catch{return null}}
+function saveSession(d){const s={token:d.access_token,refresh_token:d.refresh_token||refreshToken,expires_at:d.expires_at,user:d.user||user};sessionStorage.setItem(SESSION_KEY,JSON.stringify(s));token=s.token;refreshToken=s.refresh_token;user=s.user}
+function clearSession(){sessionStorage.removeItem(SESSION_KEY);token=null;refreshToken=null;user=null}
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),2600)}
+function apiReady(){return SUPABASE_URL.startsWith("https://")&&SUPABASE_ANON_KEY.length>20}
+function label(map,v){return map[v]||v||"—"}
+
+async function refreshSession(){
+ const s=authStore();
+ if(!s||!s.refresh_token||!apiReady())return false;
+ try{
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({refresh_token:s.refresh_token})});
+  if(!r.ok)return false;
+  const d=await r.json();
+  if(!d.access_token)return false;
+  saveSession(d);
+  return true;
+ }catch{return false}
+}
+async function ensureSession(){
+ const s=authStore();
+ if(!s)return false;
+ if(s.expires_at&&s.expires_at*1000>Date.now()+60000){token=s.token;user=s.user;return true}
+ if(await refreshSession())return true;
+ clearSession();showLogin("انتهت الجلسة، سجّل الدخول من جديد");return false;
+}
+function showLogin(msg){
+ $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");
+ if(msg)$("#auth-msg").textContent=msg;
+}
+
+async function request(path,method="GET",body=null,retry=true){
+ if(!token&&!(await ensureSession()))throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
+ const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{method,headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json",Prefer:"return=representation"},body:body?JSON.stringify(body):undefined});
+ if(r.status===401&&retry){
+  if(await refreshSession())return request(path,method,body,false);
+  clearSession();showLogin("انتهت الجلسة، سجّل الدخول من جديد");
+  throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
+ }
+ if(!r.ok)throw new Error((await r.text()).slice(0,180));
+ return r.status===204?[]:r.json();
+}
+async function logActivity(action,entity_type,entity_id=null){
+ try{await request("activity_logs","POST",{owner_id:user.id,action,entity_type,entity_id});}catch(e){console.warn("activity log failed",e.message)}
+}
+
+async function login(){
+ const email=$("#email").value.trim(),password=$("#password").value;
+ if(!apiReady()){$("#auth-msg").textContent="لم يتم إعداد Supabase بعد. راجع README وأضف بيانات مشروعك.";return}
+ $("#login").disabled=true;
+ try{
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error_description||d.msg||d.message||"بيانات الدخول غير صحيحة");
+  saveSession(d);$("#password").value="";await enter();
+ }catch(e){$("#auth-msg").textContent=e.message}
+ finally{$("#login").disabled=false}
+}
+async function enter(){
+ const s=authStore();
+ if(!s)return;
+ if(s.expires_at&&s.expires_at*1000<=Date.now()+60000){if(!(await refreshSession())){clearSession();return showLogin("انتهت الجلسة، سجّل الدخول من جديد")}}
+ token=authStore().token;user=authStore().user;
+ $("#auth").classList.add("hidden");$("#app").classList.remove("hidden");
+ buildNav();await refresh();
+}
+function buildNav(){
+ const html=pages.map(([id,n])=>`<button class="nav-btn ${id===current?"active":""}" data-page="${id}">${n}</button>`).join("");
+ $("#side-nav").innerHTML=html;
+ $("#mobile-nav").innerHTML=html+`<button class="nav-btn" id="mobile-logout">خروج</button>`;
+ const ml=$("#mobile-logout");if(ml)ml.onclick=()=>$("#logout").click();
+ document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{current=b.dataset.page;buildNav();render()});
+}
+async function refresh(){
+ if(!navigator.onLine){offline(true);render();return}
+ try{
+  for(const t of ["projects","tasks","followups","ideas","activity_logs"]){cache[t]=await request(`${t}?select=*&order=created_at.desc`)}
+  lastSync=new Date();
+  $("#sync-status").textContent="متصل — البيانات محدثة";
+  $("#sync-time").textContent="آخر مزامنة: "+lastSync.toLocaleString("ar-EG");
+  offline(false);render();
+ }catch(e){
+  $("#sync-status").textContent="تعذر تحديث البيانات";
+  toast("فشل الاتصال بقاعدة البيانات: "+e.message);
+ }
+}
+function offline(v){$("#offline").classList.toggle("hidden",!v)}
+function stat(labelText,n){return `<article class="stat" data-search="${esc(labelText)}"><span>${labelText}</span><strong>${n}</strong><span>محسوب من قاعدة البيانات</span></article>`}
+function empty(msg="لا توجد بيانات بعد"){return `<div class="empty">${msg}</div>`}
+
+function render(){
+ const searchBox=$("#global-search");if(searchBox)searchBox.value="";
+ const title=pages.find(x=>x[0]===current)?.[1]||"AMIN";
+ $("#page-title").textContent=title;
+ const c=$("#content");
+ if(current==="overview"){
+  const open=cache.tasks.filter(x=>x.status!=="completed"&&x.status!=="cancelled");
+  const late=open.filter(x=>x.due_date&&new Date(x.due_date)<new Date(new Date().toDateString()));
+  c.innerHTML=`<div class="grid">${stat("إجمالي المشاريع",cache.projects.length)}${stat("المهام المفتوحة",open.length)}${stat("المهام المتأخرة",late.length)}${stat("المتابعات",cache.followups.length)}</div>${deadlinePanel()}<div class="section-head"><h2>المشاريع النشطة</h2></div>${projectCards(cache.projects.filter(x=>x.status!=="completed"))}<div class="section-head"><h2>المهام القادمة</h2></div>${taskTable(sortedTasks(open).slice(0,6))}`;
+ }
+ else if(current==="projects"){
+  c.innerHTML=`<div class="section-head"><h2>إدارة المشاريع</h2><button id="export-projects" type="button">تصدير CSV</button></div><div class="panel"><form id="new-project" class="form-grid"><input name="name" placeholder="اسم المشروع" required><select name="status"><option value="active">نشط</option><option value="paused">متوقف مؤقتًا</option><option value="completed">مكتمل</option></select><input name="due_date" type="date"><textarea name="description" placeholder="وصف المشروع"></textarea><button>إضافة مشروع</button></form></div><div class="section-head"><h2>كل المشاريع</h2></div>${projectCards(cache.projects)}`;
+  $("#new-project").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await request("projects","POST",{...d,owner_id:user.id});await logActivity("إنشاء مشروع","project");toast("تمت إضافة المشروع");await refresh()}catch(x){toast(x.message)}};
+  $("#export-projects").onclick=()=>downloadCSV("AMIN-projects.csv",cache.projects);
+ }
+ else if(current==="tasks"){
+  c.innerHTML=`<div class="section-head"><h2>إدارة المهام</h2><button id="export-tasks" type="button">تصدير CSV</button></div><div class="panel"><form id="new-task" class="form-grid"><input name="title" placeholder="عنوان المهمة" required><select name="priority"><option value="medium">متوسطة</option><option value="high">عالية</option><option value="critical">حرجة</option><option value="low">منخفضة</option></select><select name="project_id"><option value="">بدون مشروع</option>${cache.projects.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select><input name="due_date" type="date"><textarea name="description" placeholder="تفاصيل (خاصة)"></textarea><button>إضافة مهمة</button></form></div><div class="toolbar"><select id="task-status-filter"><option value="all">كل الحالات</option><option value="new">جديدة</option><option value="in_progress">قيد التنفيذ</option><option value="waiting">بانتظار</option><option value="completed">مكتملة</option><option value="cancelled">ملغاة</option></select><select id="task-priority-filter"><option value="all">كل الأولويات</option><option value="critical">حرجة</option><option value="high">عالية</option><option value="medium">متوسطة</option><option value="low">منخفضة</option></select><select id="task-sort"><option value="priority">ترتيب: الأولوية ثم الاستحقاق</option><option value="due">ترتيب: الاستحقاق</option><option value="created">ترتيب: الأحدث</option></select></div><div class="section-head"><h2>قائمة المهام</h2></div><div id="task-list">${taskTable(filteredTasks())}</div>`;
+  $("#task-status-filter").value=taskFilters.status;$("#task-priority-filter").value=taskFilters.priority;$("#task-sort").value=taskFilters.sort;
+  $("#task-status-filter").onchange=e=>{taskFilters.status=e.target.value;$("#task-list").innerHTML=taskTable(filteredTasks())};
+  $("#task-priority-filter").onchange=e=>{taskFilters.priority=e.target.value;$("#task-list").innerHTML=taskTable(filteredTasks())};
+  $("#task-sort").onchange=e=>{taskFilters.sort=e.target.value;$("#task-list").innerHTML=taskTable(filteredTasks())};
+  $("#export-tasks").onclick=()=>downloadCSV("AMIN-tasks.csv",cache.tasks);
+  $("#new-task").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.project_id)delete d.project_id;try{await request("tasks","POST",{...d,status:"new",owner_id:user.id});await logActivity("إنشاء مهمة","task");toast("تمت إضافة المهمة");await refresh()}catch(x){toast(x.message)}};
+ }
+ else if(current==="followups"){
+  const due=cache.followups.filter(f=>f.next_date&&f.status!=="completed"&&new Date(f.next_date)<=new Date(new Date().toDateString()));
+  c.innerHTML=`<div class="panel"><form id="new-follow" class="form-grid"><input name="subject" placeholder="موضوع المتابعة" required><input name="contact_name" placeholder="جهة المتابعة"><input name="next_date" type="date"><select name="status"><option value="waiting">بانتظار الرد</option><option value="needs_response">تحتاج ردًا مني</option><option value="scheduled">مجدولة</option><option value="completed">مكتملة</option></select><button>إضافة متابعة</button></form></div>${due.length?`<div class="panel"><b>${due.length} متابعة مستحقة أو متأخرة</b></div>`:""}${recordTable(cache.followups,"followup",["subject","contact_name","status","next_date"])}`;
+  $("#new-follow").onsubmit=async e=>{e.preventDefault();try{await request("followups","POST",{...Object.fromEntries(new FormData(e.target)),owner_id:user.id});await logActivity("إضافة متابعة","followup");await refresh();toast("تمت الإضافة")}catch(x){toast(x.message)}};
+ }
+ else if(current==="ideas"){
+  c.innerHTML=`<div class="panel"><form id="new-idea" class="form-grid"><input name="title" placeholder="عنوان الفكرة" required><select name="status"><option value="inbox">واردة</option><option value="review">قيد الدراسة</option><option value="converted">تم تحويلها</option></select><textarea name="description" placeholder="تفاصيل الفكرة"></textarea><button>حفظ الفكرة</button></form></div>${recordTable(cache.ideas,"idea",["title","status","created_at"],true)}`;
+  $("#new-idea").onsubmit=async e=>{e.preventDefault();try{await request("ideas","POST",{...Object.fromEntries(new FormData(e.target)),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة")}catch(x){toast(x.message)}};
+ }
+ else if(current==="activity"){
+  c.innerHTML=`<div class="section-head"><h2>آخر العمليات المسجلة</h2></div>${simpleTable(cache.activity_logs,["action","entity_type","created_at"])}`;
+ }
+ else if(current==="week"){
+  const since=new Date(Date.now()-7*86400000);
+  const added=cache.tasks.filter(t=>new Date(t.created_at)>=since).length;
+  const done=cache.tasks.filter(t=>t.status==="completed"&&t.updated_at&&new Date(t.updated_at)>=since).length;
+  const open=cache.tasks.filter(t=>t.status!=="completed"&&t.status!=="cancelled");
+  const late=open.filter(t=>t.due_date&&new Date(t.due_date)<new Date(new Date().toDateString()));
+  const nextWeek=open.filter(t=>t.due_date&&new Date(t.due_date)>=new Date(new Date().toDateString())&&new Date(t.due_date)<=new Date(Date.now()+7*86400000));
+  const upcoming=cache.followups.filter(f=>f.next_date&&f.status!=="completed"&&new Date(f.next_date)<=new Date(Date.now()+7*86400000));
+  c.innerHTML=`<div class="grid">${stat("مهام أضيفت خلال 7 أيام",added)}${stat("مهام أُغلقت خلال 7 أيام",done)}${stat("مشاريع نشطة",cache.projects.filter(p=>p.status==="active").length)}${stat("مهام متأخرة",late.length)}</div><div class="panel"><h2>حصيلة الأسبوع</h2><ul class="week-list"><li>مهام مفتوحة الآن: <b>${open.length}</b></li><li>مهام مستحقة خلال الأسبوع القادم: <b>${nextWeek.length}</b></li><li>متابعات قادمة خلال 7 أيام: <b>${upcoming.length}</b></li><li>أولوية الأسبوع القادم: <b>${nextWeek.filter(t=>t.priority==="critical"||t.priority==="high").length}</b> مهمة حرجة أو عالية</li></ul><p class="muted">كل الأرقام محسوبة من سجلات قاعدة البيانات الحالية. لا يتم عرض أسماء المهام في الملخص القابل للتصدير.</p><button id="export-week">تصدير ملخص نصي</button></div>`;
+  $("#export-week").onclick=()=>{
+   const text=`AMIN — حصيلة آخر 7 أيام\nمهام أضيفت: ${added}\nمهام أُغلقت: ${done}\nمشاريع نشطة: ${cache.projects.filter(p=>p.status==="active").length}\nمهام مفتوحة: ${open.length}\nمهام متأخرة: ${late.length}\nمهام مستحقة خلال الأسبوع القادم: ${nextWeek.length}`;
+   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));a.download="AMIN-weekly-summary.txt";a.click();URL.revokeObjectURL(a.href);
+  };
+ }
+ else if(current==="settings"){
+  c.innerHTML=`<div class="panel"><span class="pill">API MANAGER</span><h2>إعدادات الذكاء الاصطناعي</h2><p class="muted">أدخل مفتاح OpenAI API ليستخدمه مساعد AMIN AI. لا تضع المفتاح في ملفات المشروع أو ترسله في المحادثة.</p><form id="api-key-form" class="form-grid"><select name="provider"><option value="openai">OpenAI API</option></select><input name="api_key" type="password" autocomplete="off" placeholder="sk-... مفتاح API" required><button>حفظ المفتاح بشكل مشفر</button></form><div class="toolbar"><button id="test-ai-key" type="button">اختبار الاتصال</button><button id="delete-ai-key" type="button" style="background:#51242d">حذف المفتاح المحفوظ</button></div><p id="api-key-status" class="muted">حالة المفتاح: لا يتم عرض المفتاح المحفوظ.</p><small>المفتاح يُشفّر على الخادم (AES-GCM) داخل Supabase Edge Functions ولا يعود إلى المتصفح.</small></div><div class="panel"><h3>حدود الاستخدام والتكلفة</h3><p class="muted">الاستهلاك والفوترة يتبعان حساب API المرتبط بالمفتاح. راجع لوحة OpenAI Usage وBilling لمراقبة الاستهلاك ووضع حدود الإنفاق.</p><a href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">فتح صفحة الاستخدام</a> · <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">الفوترة</a></div><div class="panel"><h3>تثبيت التطبيق</h3><p class="muted">ثبّت AMIN على شاشة الهاتف الرئيسية ليعمل كتطبيق مستقل.</p><button id="install-app" type="button">تثبيت AMIN على هذا الجهاز</button><p id="install-note" class="muted"></p></div>`;
+  $("#api-key-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),key=f.get("api_key");try{const r=await fetch(`${SUPABASE_URL}/functions/v1/save-ai-key`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({provider:"openai",api_key:key})});const d=await r.json();if(!r.ok)throw Error(d.error||"تعذر حفظ المفتاح");$("#api-key-status").textContent="تم حفظ مفتاح OpenAI مشفرًا على الخادم.";$("#api-key-status").className="message ok";e.target.reset()}catch(x){$("#api-key-status").textContent=x.message;$("#api-key-status").className="message"}};
+  $("#test-ai-key").onclick=async()=>{try{const r=await fetch(`${SUPABASE_URL}/functions/v1/amin-ai`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({message:"اكتب: الاتصال يعمل."})});const d=await r.json();if(!r.ok)throw Error(d.error||"فشل الاختبار");$("#api-key-status").textContent="نجح الاتصال بمزود الذكاء الاصطناعي.";$("#api-key-status").className="message ok"}catch(x){$("#api-key-status").textContent=x.message;$("#api-key-status").className="message"}};
+  $("#delete-ai-key").onclick=async()=>{if(!confirm("هل تريد حذف مفتاح API المحفوظ؟"))return;try{const r=await fetch(`${SUPABASE_URL}/functions/v1/delete-ai-key`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`}});if(!r.ok)throw Error("تعذر حذف المفتاح");$("#api-key-status").textContent="تم حذف المفتاح.";$("#api-key-status").className="message ok"}catch(x){$("#api-key-status").textContent=x.message}};
+  $("#install-app").onclick=async()=>{
+   if(deferredInstall){deferredInstall.prompt();deferredInstall=null;return}
+   $("#install-note").textContent="على iPhone: افتح التطبيق في Safari ثم مشاركة ← إضافة إلى الشاشة الرئيسية. على أندرويد: قائمة المتصفح ← تثبيت التطبيق.";
+  };
+ }
+ else if(current==="ai"){
+  c.innerHTML=`<div class="panel"><span class="pill">AMIN INTELLIGENCE</span><h2>المساعد الذكي</h2><p class="muted">اسأل AMIN AI عن تنظيم العمل أو تحليل البيانات المتاحة.</p><textarea id="ai-prompt" style="width:100%;min-height:120px;background:#10101a;color:white;border:1px solid var(--line);border-radius:12px;padding:13px" placeholder="اكتب سؤالك هنا..."></textarea><button id="ask-ai" style="margin-top:12px">إرسال إلى AMIN AI</button><div id="ai-answer" class="panel" style="white-space:pre-wrap;line-height:1.8">ستظهر الإجابة هنا.</div></div>`;
+  $("#ask-ai").onclick=async()=>{
+   const message=$("#ai-prompt").value.trim();if(!message)return;
+   $("#ask-ai").disabled=true;$("#ai-answer").textContent="جارٍ التحليل...";
+   try{
+    const r=await fetch(`${SUPABASE_URL}/functions/v1/amin-ai`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({message,context:{projects:cache.projects.map(p=>({name:p.name,status:p.status,due_date:p.due_date})),tasks:cache.tasks.map(t=>({title:t.title,status:t.status,priority:t.priority,due_date:t.due_date})),followups:cache.followups.map(f=>({subject:f.subject,status:f.status,next_date:f.next_date})),ideas:cache.ideas.map(i=>({title:i.title,status:i.status}))}})});
+    const d=await r.json();if(!r.ok)throw Error(d.error||"فشل الطلب");
+    $("#ai-answer").textContent=d.answer||"لم تصل إجابة";
+   }catch(x){$("#ai-answer").textContent=x.message}
+   finally{$("#ask-ai").disabled=false}
+  };
+ }
+ else if(current==="calendar"){renderCalendar(c) }
+ else if(current==="backup"){
+  c.innerHTML=`<div class="panel"><h2>نسخ بيانات AMIN احتياطيًا</h2><p class="muted">يتم تنزيل نسخة JSON من البيانات التي استطاع حسابك قراءتها حاليًا. احفظ الملف في مكان آمن ولا تشاركه لأنه قد يحتوي على معلومات خاصة.</p><button id="backup-download">تنزيل نسخة احتياطية JSON</button></div><div class="panel"><h2>استعادة من نسخة احتياطية</h2><p class="muted">الاستعادة تدمج فقط: لا تحذف أي شيء موجود. تُرفض السجلات المكررة، وتُعاد بيانات النسخة إلى حسابك الحالي فقط.</p><input id="backup-file" type="file" accept="application/json,.json"><div id="backup-preview"></div></div>`;
+  $("#backup-download").onclick=()=>{
+   const payload={product:"AMIN",version:APP_VERSION,exported_at:new Date().toISOString(),owner:user.id,data:{projects:cache.projects,tasks:cache.tasks,followups:cache.followups,ideas:cache.ideas,activity_logs:cache.activity_logs}};
+   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+   const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download=`AMIN-backup-${new Date().toISOString().slice(0,10)}.json`;link.click();URL.revokeObjectURL(url);toast("تم إنشاء ملف النسخة الاحتياطية");
+  };
+  $("#backup-file").onchange=async e=>{
+   const file=e.target.files[0];if(!file)return;
+   const box=$("#backup-preview");
+   try{
+    const parsed=JSON.parse(await file.text());
+    const plan=planRestore(parsed);
+    box.innerHTML=`<div class="panel"><b>ملخص النسخة</b><ul class="week-list">${Object.entries(plan).map(([t,v])=>`<li>${TABLE_AR[t]}: ${v.accepted} صالح، ${v.duplicate} مكرر، ${v.invalid} غير صالح</li>`).join("")}</ul><button id="run-restore">دمج السجلات الصالحة الآن</button></div>`;
+    $("#run-restore").onclick=async()=>{
+     if(!confirm("سيتم دمج السجلات الصالحة في حسابك الحالي بدون حذف أي بيانات موجودة. متابعة؟"))return;
+     $("#run-restore").disabled=true;
+     try{
+      const res=await runRestore(parsed);
+      box.innerHTML=`<div class="panel"><b>تمت الاستعادة</b><ul class="week-list">${Object.entries(res).map(([t,v])=>`<li>${TABLE_AR[t]}: أُضيف ${v.inserted}، تُخطّي ${v.skipped}</li>`).join("")}</ul></div>`;
+      await logActivity("استعادة نسخة احتياطية","backup");
+      await refresh();
+     }catch(x){box.innerHTML=`<div class="panel">تعذرت الاستعادة: ${esc(x.message)}</div>`}
+    };
+   }catch(x){box.innerHTML=`<div class="panel">تعذر قراءة الملف: ${esc(x.message)}</div>`}
+  };
+ }
+}
+
+/* ---------- restore helpers ---------- */
+const TABLE_AR={projects:"المشاريع",tasks:"المهام",followups:"المتابعات",ideas:"الأفكار"};
+const ALLOWED={projects:{status:["active","paused","completed"]},tasks:{status:["new","in_progress","waiting","completed","cancelled"],priority:["critical","high","medium","low"]},followups:{status:["waiting","needs_response","scheduled","completed"]},ideas:{status:["inbox","review","converted"]}};
+const FIELDS={projects:["name","description","status","due_date","created_at","updated_at"],tasks:["title","description","status","priority","due_date","created_at","updated_at"],followups:["subject","contact_name","next_date","status","created_at","updated_at"],ideas:["title","description","status","created_at","updated_at"]};
+function validISODate(v){const s=String(v);if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return !isNaN(d.getTime())&&d.toISOString().slice(0,10)===s}
+function naturalKey(t,r){if(t==="projects")return `${(r.name||"").trim()}|${r.created_at||""}`;if(t==="tasks")return `${(r.title||"").trim()}|${r.created_at||""}`;if(t==="followups")return `${(r.subject||"").trim()}|${r.next_date||""}`;return `${(r.title||"").trim()}|${r.created_at||""}`}
+function existingKeys(t){const set=new Set();for(const r of cache[t]||[]){set.add("id:"+r.id);set.add("nk:"+naturalKey(t,r))}return set}
+function normalizeRow(t,r,keys){
+ if(!r||typeof r!=="object")return null;
+ const out={owner_id:user.id};
+ for(const f of FIELDS[t]){if(r[f]!==undefined&&r[f]!==null&&r[f]!=="")out[f]=r[f]}
+ const titleField=t==="projects"?"name":t==="followups"?"subject":"title";
+ if(!out[titleField]||!String(out[titleField]).trim())return null;
+ out[titleField]=String(out[titleField]).trim().slice(0,300);
+ if(out.description!==undefined)out.description=String(out.description).slice(0,4000);
+ for(const [field,allowed] of Object.entries(ALLOWED[t]||{})){if(out[field]&&!allowed.includes(out[field]))delete out[field]}
+ for(const f of ["due_date","next_date"]){if(out[f]&&!validISODate(out[f]))delete out[f]}
+ for(const f of ["created_at","updated_at"]){if(out[f]&&isNaN(Date.parse(out[f])))delete out[f]}
+ if(t==="tasks"&&r.project_id&&cache.projects.some(p=>p.id===r.project_id))out.project_id=r.project_id;
+ if(keys.has("id:"+r.id)||keys.has("nk:"+naturalKey(t,r)))return "dup";
+ return out;
+}
+function validateBackup(payload){
+ if(!payload||typeof payload!=="object")throw new Error("ملف غير صالح");
+ if(payload.product!=="AMIN")throw new Error("هذا الملف ليس نسخة احتياطية من AMIN");
+ if(!payload.data||typeof payload.data!=="object")throw new Error("لا توجد بيانات داخل الملف");
+ return payload;
+}
+function planRestore(payload){
+ validateBackup(payload);
+ const plan={};
+ for(const t of Object.keys(TABLE_AR)){
+  const keys=existingKeys(t);const rows=Array.isArray(payload.data[t])?payload.data[t]:[];
+  let accepted=0,duplicate=0,invalid=0;
+  for(const r of rows){const n=normalizeRow(t,r,keys);if(n==="dup")duplicate++;else if(!n)invalid++;else{accepted++;keys.add("id:"+(r.id||""));keys.add("nk:"+naturalKey(t,r))}}
+  plan[t]={accepted,duplicate,invalid,rows};
+ }
+ return plan;
+}
+async function runRestore(payload){
+ const plan=planRestore(payload);const res={};
+ for(const t of Object.keys(TABLE_AR)){
+  const keys=existingKeys(t);const toInsert=[];
+  for(const r of plan[t].rows){const n=normalizeRow(t,r,keys);if(n&&n!=="dup"){toInsert.push(n);keys.add("nk:"+naturalKey(t,r));keys.add("id:"+(r.id||""))}}
+  let inserted=0;
+  if(toInsert.length){
+   const chunk=toInsert.slice(0,200);
+   await request(t,"POST",chunk);
+   inserted=chunk.length;
+  }
+  res[t]={inserted,skipped:plan[t].rows.length-inserted};
+ }
+ return res;
+}
+
+/* ---------- calendar ---------- */
+function calendarItems(){
+ const rows=[
+  ...cache.tasks.filter(x=>x.due_date).map(x=>({date:x.due_date,title:x.title,type:"مهمة",status:x.status})),
+  ...cache.projects.filter(x=>x.due_date).map(x=>({date:x.due_date,title:x.name,type:"مشروع",status:x.status})),
+  ...cache.followups.filter(x=>x.next_date).map(x=>({date:x.next_date,title:x.subject,type:"متابعة",status:x.status}))
+ ];
+ return rows.sort((a,b)=>a.date.localeCompare(b.date));
+}
+function ymd(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+function renderCalendar(c){
+ const items=calendarItems();const byDate={};for(const it of items){(byDate[it.date]=byDate[it.date]||[]).push(it)}
+ const y=calMonth.getFullYear(),m=calMonth.getMonth();
+ const first=new Date(y,m,1),startDow=first.getDay(),days=new Date(y,m+1,0).getDate();
+ const today=ymd(new Date());
+ const heads=["أحد","إثنين","ثلاثاء","أربعاء","خميس","جمعة","سبت"];
+ let cells="";
+ for(let i=0;i<startDow;i++)cells+=`<div class="cal-cell empty-cell"></div>`;
+ for(let d=1;d<=days;d++){
+  const key=`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+  const list=byDate[key]||[];
+  cells+=`<button type="button" class="cal-cell ${key===today?"today":""} ${list.length?"has-items":""}" data-cal-day="${key}"><span>${d}</span>${list.length?`<small>${list.length}</small>`:""}</button>`;
+ }
+ c.innerHTML=`<div class="section-head"><h2>التقويم</h2></div><div class="panel"><div class="cal-head"><button type="button" id="cal-prev">‹</button><b>${first.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})}</b><button type="button" id="cal-next">›</button></div><div class="cal-grid" style="direction:ltr">${heads.map(h=>`<div class="cal-head-cell">${h}</div>`).join("")}${cells}</div><p class="muted">الأرقام الصغيرة تعني عدد المواعيد المسجلة في اليوم. اضغط على اليوم لعرض التفاصيل.</p></div><div id="cal-day"></div>`;
+ $("#cal-prev").onclick=()=>{calMonth=new Date(y,m-1,1);renderCalendar(c)};
+ $("#cal-next").onclick=()=>{calMonth=new Date(y,m+1,1);renderCalendar(c)};
+ c.querySelectorAll("[data-cal-day]").forEach(b=>b.onclick=()=>{
+  const key=b.dataset.calDay,list=byDate[key]||[];
+  $("#cal-day").innerHTML=`<div class="panel"><b>${key}</b>${list.length?`<ul class="week-list">${list.map(x=>`<li>${esc(x.type)} — ${esc(x.title)} <span class="pill">${esc(label(STATUS_AR,x.status))}</span></li>`).join("")}</ul>`:`<p class="muted">لا مواعيد في هذا اليوم</p>`}</div>`;
+ });
+}
+
+function applyPageSearch(value){
+ const q=String(value||"").trim().toLocaleLowerCase("ar");
+ document.querySelectorAll("#content [data-search]").forEach(el=>{el.classList.toggle("search-hidden",!!q&&!el.dataset.search.toLocaleLowerCase("ar").includes(q))});
+ document.querySelectorAll("#content tr").forEach(el=>{const hay=el.innerText.toLocaleLowerCase("ar");el.classList.toggle("search-hidden",!!q&&!hay.includes(q))});
+}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function projectCards(arr){
+ if(!arr.length)return empty("لا توجد مشاريع مسجلة");
+ return `<div class="project-grid">${arr.map(p=>`<article class="project-card" data-search="${esc([p.name,p.description,p.status].join(" "))}"><span class="pill">${esc(label(STATUS_AR,p.status))}</span><h3>${esc(p.name)}</h3><p>${esc(p.description||"لا يوجد وصف")}</p><small>الموعد: ${esc(p.due_date||"غير محدد")}</small><div class="toolbar"><button type="button" data-edit-project="${esc(p.id)}">تعديل</button><button type="button" class="danger-btn" data-delete-project="${esc(p.id)}">حذف</button></div></article>`).join("")}</div>`;
+}
+function sortedTasks(arr){
+ const copy=[...arr];
+ if(taskFilters.sort==="created")return copy.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+ if(taskFilters.sort==="due")return copy.sort((a,b)=>(a.due_date||"9999-12-31").localeCompare(b.due_date||"9999-12-31"));
+ return copy.sort((a,b)=>{const w=(PRIORITY_WEIGHT[a.priority]??9)-(PRIORITY_WEIGHT[b.priority]??9);return w!==0?w:(a.due_date||"9999-12-31").localeCompare(b.due_date||"9999-12-31")});
+}
+function filteredTasks(){
+ return sortedTasks(cache.tasks.filter(t=>(taskFilters.status==="all"||t.status===taskFilters.status)&&(taskFilters.priority==="all"||t.priority===taskFilters.priority)));
+}
+function taskTable(arr){
+ if(!arr.length)return empty("لا توجد مهام تطابق عوامل التصفية");
+ return `<div class="panel table-wrap"><table><thead><tr><th>المهمة</th><th>الحالة</th><th>الأولوية</th><th>الاستحقاق</th><th>إجراءات</th></tr></thead><tbody>${arr.map(t=>`<tr data-search="${esc([t.title,t.description,t.status,t.priority].join(" "))}"><td>${esc(t.title)}</td><td>${esc(label(STATUS_AR,t.status))}</td><td>${esc(label(PRIORITY_AR,t.priority))}</td><td>${esc(t.due_date||"—")}</td><td><div class="toolbar">${t.status==="completed"?"مكتملة":`<button data-done="${esc(t.id)}">إكمال</button>`}<button data-edit-task="${esc(t.id)}" type="button">تعديل</button><button data-delete-task="${esc(t.id)}" class="danger-btn" type="button">حذف</button></div></td></tr>`).join("")}</tbody></table></div>`;
+}
+function recordTable(arr,kind,cols,withConvert=false){
+ if(!arr.length)return empty();
+ const actions=r=>`<div class="toolbar"><button type="button" data-edit-record="${esc(r.id)}" data-kind="${kind}">تعديل</button>${withConvert?`<button type="button" data-convert="${esc(r.id)}">تحويل</button>`:""}<button type="button" class="danger-btn" data-delete-record="${esc(r.id)}" data-kind="${kind}">حذف</button></div>`;
+ return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}<th>إجراءات</th></tr></thead><tbody>${arr.map(o=>`<tr data-search="${esc(cols.map(c=>o[c]).join(" "))}">${cols.map(c=>`<td>${esc(c==="status"?label(STATUS_AR,o[c]):(o[c]||"—"))}</td>`).join("")}<td>${actions(o)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function simpleTable(arr,cols){
+ if(!arr.length)return empty();
+ return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${arr.map(o=>`<tr>${cols.map(x=>`<td>${esc(o[x]||"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function deadlinePanel(){
+ const today=new Date();today.setHours(0,0,0,0);
+ const items=[...cache.tasks.filter(t=>t.due_date&&t.status!=="completed"&&t.status!=="cancelled").map(t=>({title:t.title,date:t.due_date,type:"مهمة"})),...cache.projects.filter(p=>p.due_date&&p.status!=="completed").map(p=>({title:p.name,date:p.due_date,type:"مشروع"})),...cache.followups.filter(f=>f.next_date&&f.status!=="completed").map(f=>({title:f.subject,date:f.next_date,type:"متابعة"}))].map(x=>({...x,delta:Math.ceil((new Date(x.date+"T00:00:00")-today)/86400000)})).filter(x=>x.delta<=7).sort((a,b)=>a.delta-b.delta);
+ return `<div class="panel"><div class="section-head"><h2>مركز المواعيد والتنبيهات</h2><span class="pill">${items.length} عناصر خلال 7 أيام أو متأخرة</span></div>${items.length?`<div class="deadline-list">${items.map(x=>`<div class="deadline-item" data-search="${esc(x.title+" "+x.type)}"><b>${esc(x.title)}</b><span>${esc(x.type)} · ${esc(x.date)}</span><strong class="${x.delta<0?"late":"soon"}">${x.delta<0?`متأخر ${Math.abs(x.delta)} يوم`:x.delta===0?"اليوم":`خلال ${x.delta} يوم`}</strong></div>`).join("")}</div>`:empty("لا توجد مواعيد متأخرة أو مستحقة خلال الأيام السبعة القادمة")}</div>`;
+}
+function downloadCSV(filename,rows){
+ if(!rows.length)return toast("لا توجد بيانات للتصدير");
+ const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+ const quote=v=>{let x=String(v??"");if(/^[\s]*[=+@\-]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"'};
+ const csv="\uFEFF"+[cols.map(quote).join(","),...rows.map(r=>cols.map(k=>quote(r[k])).join(","))].join("\r\n");
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+ const a=document.createElement("a");a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ toast("تم تجهيز ملف CSV");
+}
+
+$("#global-search").addEventListener("input",e=>applyPageSearch(e.target.value));
+$("#refresh-data").onclick=()=>refresh();
+
+document.addEventListener("click",async e=>{
+ const done=e.target.closest("[data-done]"), editTask=e.target.closest("[data-edit-task]"), delTask=e.target.closest("[data-delete-task]"),
+  editProject=e.target.closest("[data-edit-project]"), delProject=e.target.closest("[data-delete-project]"),
+  editRecord=e.target.closest("[data-edit-record]"), delRecord=e.target.closest("[data-delete-record]"), convert=e.target.closest("[data-convert]");
+ try{
+  if(done){
+   const t=cache.tasks.find(x=>String(x.id)===done.dataset.done);
+   await request(`tasks?id=eq.${encodeURIComponent(done.dataset.done)}`,"PATCH",{status:"completed",updated_at:new Date().toISOString()});
+   await logActivity("إكمال مهمة","task",done.dataset.done);
+   toast("أُغلقت المهمة بنجاح");await refresh();
+  }
+  if(editTask){
+   const t=cache.tasks.find(x=>String(x.id)===editTask.dataset.editTask);if(!t)return;
+   const title=prompt("عنوان المهمة",t.title);if(title===null)return;if(!title.trim())return toast("العنوان لا يمكن أن يكون فارغًا");
+   const due_date=prompt("تاريخ الاستحقاق بصيغة YYYY-MM-DD (اتركه فارغًا بلا موعد)",t.due_date||"");if(due_date===null)return;
+   const priority=prompt("الأولوية: critical أو high أو medium أو low",t.priority||"medium");if(priority===null)return;
+   if(!["critical","high","medium","low"].includes(priority))return toast("الأولوية غير صحيحة");
+   await request(`tasks?id=eq.${encodeURIComponent(t.id)}`,"PATCH",{title:title.trim(),due_date:due_date.trim()||null,priority,updated_at:new Date().toISOString()});
+   await logActivity("تعديل مهمة","task",t.id);toast("تم تحديث المهمة");await refresh();
+  }
+  if(delTask){
+   if(!confirm("حذف المهمة نهائيًا؟"))return;
+   await request(`tasks?id=eq.${encodeURIComponent(delTask.dataset.deleteTask)}`,"DELETE");
+   await logActivity("حذف مهمة","task",delTask.dataset.deleteTask);toast("تم حذف المهمة");await refresh();
+  }
+  if(editProject){
+   const pr=cache.projects.find(x=>String(x.id)===editProject.dataset.editProject);if(!pr)return;
+   const name=prompt("اسم المشروع",pr.name);if(name===null)return;if(!name.trim())return toast("اسم المشروع مطلوب");
+   const description=prompt("وصف المشروع",pr.description||"");if(description===null)return;
+   const status=prompt("حالة المشروع: active أو paused أو completed",pr.status||"active");if(status===null)return;
+   if(!["active","paused","completed"].includes(status))return toast("حالة المشروع غير صحيحة");
+   await request(`projects?id=eq.${encodeURIComponent(pr.id)}`,"PATCH",{name:name.trim(),description,status,updated_at:new Date().toISOString()});
+   await logActivity("تعديل مشروع","project",pr.id);toast("تم تحديث المشروع");await refresh();
+  }
+  if(delProject){
+   if(!confirm("حذف المشروع؟ المهام المرتبطة به ستبقى بدون مشروع."))return;
+   await request(`projects?id=eq.${encodeURIComponent(delProject.dataset.deleteProject)}`,"DELETE");
+   await logActivity("حذف مشروع","project",delProject.dataset.deleteProject);toast("تم حذف المشروع");await refresh();
+  }
+  if(editRecord){
+   const kind=editRecord.dataset.kind;
+   const table=kind==="followup"?"followups":"ideas";
+   const r=cache[table].find(x=>String(x.id)===editRecord.dataset.editRecord);if(!r)return;
+   if(kind==="followup"){
+    const subject=prompt("موضوع المتابعة",r.subject);if(subject===null)return;if(!subject.trim())return toast("الموضوع مطلوب");
+    const next_date=prompt("موعد المتابعة القادمة YYYY-MM-DD",r.next_date||"");if(next_date===null)return;
+    const status=prompt("الحالة: waiting أو needs_response أو scheduled أو completed",r.status||"waiting");if(status===null)return;
+    if(!["waiting","needs_response","scheduled","completed"].includes(status))return toast("الحالة غير صحيحة");
+    await request(`followups?id=eq.${encodeURIComponent(r.id)}`,"PATCH",{subject:subject.trim(),next_date:next_date.trim()||null,status,updated_at:new Date().toISOString()});
+    await logActivity("تعديل متابعة","followup",r.id);
+   }else{
+    const title=prompt("عنوان الفكرة",r.title);if(title===null)return;if(!title.trim())return toast("العنوان مطلوب");
+    const status=prompt("الحالة: inbox أو review أو converted",r.status||"inbox");if(status===null)return;
+    if(!["inbox","review","converted"].includes(status))return toast("الحالة غير صحيحة");
+    await request(`ideas?id=eq.${encodeURIComponent(r.id)}`,"PATCH",{title:title.trim(),status,updated_at:new Date().toISOString()});
+    await logActivity("تعديل فكرة","idea",r.id);
+   }
+   toast("تم التحديث");await refresh();
+  }
+  if(delRecord){
+   const table=delRecord.dataset.kind==="followup"?"followups":"ideas";
+   if(!confirm("حذف هذا السجل نهائيًا؟"))return;
+   await request(`${table}?id=eq.${encodeURIComponent(delRecord.dataset.deleteRecord)}`,"DELETE");
+   await logActivity("حذف سجل",delRecord.dataset.kind==="followup"?"followup":"idea",delRecord.dataset.deleteRecord);
+   toast("تم الحذف");await refresh();
+  }
+  if(convert){
+   const idea=cache.ideas.find(x=>String(x.id)===convert.dataset.convert);if(!idea)return;
+   const target=prompt("تحويل الفكرة إلى: اكتب 1 لمهمة أو 2 لمشروع","1");if(target===null)return;
+   if(target==="1"){
+    await request("tasks","POST",{owner_id:user.id,title:idea.title,description:idea.description||null,status:"new",priority:"medium"});
+    await logActivity("تحويل فكرة إلى مهمة","idea",idea.id);
+   }else if(target==="2"){
+    await request("projects","POST",{owner_id:user.id,name:idea.title,description:idea.description||null,status:"active"});
+    await logActivity("تحويل فكرة إلى مشروع","idea",idea.id);
+   }else{return toast("اختيار غير صحيح")}
+   await request(`ideas?id=eq.${encodeURIComponent(idea.id)}`,"PATCH",{status:"converted",updated_at:new Date().toISOString()});
+   toast("تم التحويل");await refresh();
+  }
+ }catch(x){toast("تعذر تنفيذ العملية: "+x.message)}
+});
+
+$("#login").onclick=login;
+$("#password").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
+$("#logout").onclick=async()=>{
+ try{await fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`}})}catch{}
+ clearSession();cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]};
+ $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");$("#auth-msg").textContent="";
+};
+window.addEventListener("online",()=>{offline(false);refresh()});
+window.addEventListener("offline",()=>{offline(true);$("#sync-status").textContent="غير متصل — لا تُعرض بيانات قديمة على أنها محدثة"});
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e});
+if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(console.error));
+if(authStore())enter();

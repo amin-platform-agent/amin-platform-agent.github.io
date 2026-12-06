@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090f"><meta name="description" content="AMIN Personal Intelligence Dashboard">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png"><link rel="stylesheet" href="/styles.css">
+<title>AMIN — أمين عبدالرحيم أمين</title>
+</head>
+<body>
+<div id="offline" class="offline hidden">أنت غير متصل — لا تعرض هذه الشاشة بيانات قديمة باعتبارها حديثة</div>
+<section id="auth" class="auth-screen">
+ <div class="auth-card">
+  <div class="brand-mark">A</div><p class="eyebrow">PERSONAL INTELLIGENCE</p>
+  <h1>AMIN</h1><p class="muted">أمين عبدالرحيم أمين</p>
+  <h2>تسجيل الدخول</h2>
+  <label>البريد الإلكتروني<input id="email" type="email" autocomplete="username" placeholder="البريد الإلكتروني"></label>
+  <label>كلمة المرور<input id="password" type="password" autocomplete="current-password" placeholder="كلمة المرور"></label>
+  <button id="login">دخول آمن</button><p id="auth-msg" class="message"></p>
+  <small>يلزم إعداد اتصال Supabase في ملف app.js قبل تسجيل الدخول.</small>
+ </div>
+ <div class="auth-photo"><img src="/amin-profile.webp" alt="الصورة الشخصية لأمين"></div>
+</section>
+<div id="app" class="app hidden">
+ <aside class="sidebar">
+  <div class="side-brand"><span class="brand-mark small">A</span><div><b>AMIN</b><small>أمين عبدالرحيم أمين</small></div></div>
+  <nav id="side-nav"></nav><button class="logout" id="logout">تسجيل الخروج</button>
+ </aside>
+ <main class="main">
+  <header class="topbar"><div class="page-heading"><span class="eyebrow">PERSONAL COMMAND CENTER</span><h1 id="page-title">نظرة عامة</h1><small class="page-signature">AMIN · أمين عبدالرحيم أمين</small></div><div class="top-actions"><label class="global-search"><span aria-hidden="true">⌕</span><input id="global-search" type="search" placeholder="بحث في الصفحة الحالية" aria-label="بحث في الصفحة الحالية"></label><button id="refresh-data" class="refresh-btn" type="button" aria-label="تحديث البيانات" title="تحديث البيانات">↻</button><div class="user-chip"><img class="avatar-photo" src="/amin-profile.webp" alt="الصورة الشخصية لأمين"><span>أمين عبدالرحيم أمين</span></div></div></header>
+  <div class="sync-line"><span id="sync-status">بانتظار الاتصال</span><span id="sync-time"></span></div>
+  <section id="content"></section>
+  <footer>AMIN <span>•</span> أمين عبدالرحيم أمين</footer>
+ </main>
+ <nav id="mobile-nav" class="mobile-nav"></nav>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<script src="/app.js"></script>
+</body></html>
