@@ -112,7 +112,8 @@ function render(){
  }
  else if(current==="projects"){
   c.innerHTML=`<div class="section-head"><h2>إدارة المشاريع</h2><button id="export-projects" type="button">تصدير CSV</button></div><div class="panel"><form id="new-project" class="form-grid"><input name="name" placeholder="اسم المشروع" required><select name="status"><option value="active">نشط</option><option value="paused">متوقف مؤقتًا</option><option value="completed">مكتمل</option></select><input name="due_date" type="date"><textarea name="description" placeholder="وصف المشروع"></textarea><button>إضافة مشروع</button></form></div><div class="section-head"><h2>كل المشاريع</h2></div>${projectCards(cache.projects)}`;
-  $("#new-project").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));try{await request("projects","POST",{...d,owner_id:user.id});await logActivity("إنشاء مشروع","project");toast("تمت إضافة المشروع");await refresh()}catch(x){toast(x.message)}};
+const cleanForm=e=>{const o=Object.fromEntries(new FormData(e.target));for(const k of ["due_date","next_date"]){if(k in o&&!o[k])o[k]=null}return o};
+  $("#new-project").onsubmit=async e=>{e.preventDefault();const d=cleanForm(e);try{await request("projects","POST",{...d,owner_id:user.id});await logActivity("إنشاء مشروع","project");toast("تمت إضافة المشروع");await refresh()}catch(x){toast(x.message)}};
   $("#export-projects").onclick=()=>downloadCSV("AMIN-projects.csv",cache.projects);
  }
  else if(current==="tasks"){
@@ -122,16 +123,16 @@ function render(){
   $("#task-priority-filter").onchange=e=>{taskFilters.priority=e.target.value;$("#task-list").innerHTML=taskTable(filteredTasks())};
   $("#task-sort").onchange=e=>{taskFilters.sort=e.target.value;$("#task-list").innerHTML=taskTable(filteredTasks())};
   $("#export-tasks").onclick=()=>downloadCSV("AMIN-tasks.csv",cache.tasks);
-  $("#new-task").onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));if(!d.project_id)delete d.project_id;try{await request("tasks","POST",{...d,status:"new",owner_id:user.id});await logActivity("إنشاء مهمة","task");toast("تمت إضافة المهمة");await refresh()}catch(x){toast(x.message)}};
+  $("#new-task").onsubmit=async e=>{e.preventDefault();const d=cleanForm(e);if(!d.project_id)delete d.project_id;try{await request("tasks","POST",{...d,status:"new",owner_id:user.id});await logActivity("إنشاء مهمة","task");toast("تمت إضافة المهمة");await refresh()}catch(x){toast(x.message)}};
  }
  else if(current==="followups"){
   const due=cache.followups.filter(f=>f.next_date&&f.status!=="completed"&&new Date(f.next_date)<=new Date(new Date().toDateString()));
   c.innerHTML=`<div class="panel"><form id="new-follow" class="form-grid"><input name="subject" placeholder="موضوع المتابعة" required><input name="contact_name" placeholder="جهة المتابعة"><input name="next_date" type="date"><select name="status"><option value="waiting">بانتظار الرد</option><option value="needs_response">تحتاج ردًا مني</option><option value="scheduled">مجدولة</option><option value="completed">مكتملة</option></select><button>إضافة متابعة</button></form></div>${due.length?`<div class="panel"><b>${due.length} متابعة مستحقة أو متأخرة</b></div>`:""}${recordTable(cache.followups,"followup",["subject","contact_name","status","next_date"])}`;
-  $("#new-follow").onsubmit=async e=>{e.preventDefault();try{await request("followups","POST",{...Object.fromEntries(new FormData(e.target)),owner_id:user.id});await logActivity("إضافة متابعة","followup");await refresh();toast("تمت الإضافة")}catch(x){toast(x.message)}};
+  $("#new-follow").onsubmit=async e=>{e.preventDefault();try{await request("followups","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة متابعة","followup");await refresh();toast("تمت الإضافة")}catch(x){toast(x.message)}};
  }
  else if(current==="ideas"){
   c.innerHTML=`<div class="panel"><form id="new-idea" class="form-grid"><input name="title" placeholder="عنوان الفكرة" required><select name="status"><option value="inbox">واردة</option><option value="review">قيد الدراسة</option><option value="converted">تم تحويلها</option></select><textarea name="description" placeholder="تفاصيل الفكرة"></textarea><button>حفظ الفكرة</button></form></div>${recordTable(cache.ideas,"idea",["title","status","created_at"],true)}`;
-  $("#new-idea").onsubmit=async e=>{e.preventDefault();try{await request("ideas","POST",{...Object.fromEntries(new FormData(e.target)),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة")}catch(x){toast(x.message)}};
+  $("#new-idea").onsubmit=async e=>{e.preventDefault();try{await request("ideas","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة")}catch(x){toast(x.message)}};
  }
  else if(current==="activity"){
   c.innerHTML=`<div class="section-head"><h2>آخر العمليات المسجلة</h2></div>${simpleTable(cache.activity_logs,["action","entity_type","created_at"])}`;
