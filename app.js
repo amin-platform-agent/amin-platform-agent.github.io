@@ -42,6 +42,7 @@ function showLogin(msg){
 }
 
 async function request(path,method="GET",body=null,retry=true){
+ if(body&&typeof body==="object"){for(const k of ["due_date","next_date"]){if(k in body&&body[k]==="")body[k]=null}}
  if(!token&&!(await ensureSession()))throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{method,headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json",Prefer:"return=representation"},body:body?JSON.stringify(body):undefined});
  if(r.status===401&&retry){
