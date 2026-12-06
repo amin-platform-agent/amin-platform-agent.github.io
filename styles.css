@@ -30,3 +30,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 
 @media(max-width:650px){.eyebrow{font-size:9px;letter-spacing:.8px;white-space:nowrap}.date-hint{font-size:10px;margin:2px 0 0;grid-column:1/-1}}
 .date-hint{grid-column:1/-1}
+
+.link-btn{background:transparent;border:0;color:var(--purple);font:inherit;font-size:12px;cursor:pointer;padding:6px 0;text-decoration:underline}
+.auth-card .hidden{display:none}

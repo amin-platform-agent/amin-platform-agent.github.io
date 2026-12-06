@@ -13,10 +13,14 @@
  <div class="auth-card">
   <div class="brand-mark">A</div><p class="eyebrow">PERSONAL INTELLIGENCE</p>
   <h1>AMIN</h1><p class="muted">أمين عبدالرحيم أمين</p>
-  <h2>تسجيل الدخول</h2>
+  <h2 id="auth-title">تسجيل الدخول</h2>
   <label>البريد الإلكتروني<input id="email" type="email" autocomplete="username" placeholder="البريد الإلكتروني"></label>
   <label>كلمة المرور<input id="password" type="password" autocomplete="current-password" placeholder="كلمة المرور"></label>
-  <button id="login">دخول آمن</button><p id="auth-msg" class="message"></p>
+  <label id="password2-wrap" class="hidden">تأكيد كلمة المرور<input id="password2" type="password" autocomplete="new-password" placeholder="تأكيد كلمة المرور"></label>
+  <button id="login">دخول آمن</button>
+  <button id="signup" class="hidden">إنشاء الحساب</button>
+  <button id="toggle-signup" type="button" class="link-btn">ليس لديك حساب؟ إنشاء حساب جديد</button>
+  <p id="auth-msg" class="message"></p>
   <small>يلزم إعداد اتصال Supabase في ملف app.js قبل تسجيل الدخول.</small>
  </div>
  <div class="auth-photo"><img src="/amin-profile.webp" alt="الصورة الشخصية لأمين"></div>

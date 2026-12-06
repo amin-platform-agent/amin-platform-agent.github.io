@@ -70,6 +70,38 @@ async function login(){
  }catch(e){$("#auth-msg").textContent=e.message}
  finally{$("#login").disabled=false}
 }
+
+let signupMode=false;
+function setSignupMode(on){
+ signupMode=on;
+ $("#auth-title").textContent=on?"إنشاء حساب جديد":"تسجيل الدخول";
+ $("#password2-wrap").classList.toggle("hidden",!on);
+ $("#signup").classList.toggle("hidden",!on);
+ $("#login").classList.toggle("hidden",on);
+ $("#toggle-signup").textContent=on?"لديك حساب؟ تسجيل الدخول":"ليس لديك حساب؟ إنشاء حساب جديد";
+ $("#password").setAttribute("autocomplete",on?"new-password":"current-password");
+ $("#auth-msg").textContent="";
+}
+async function signup(){
+ const email=$("#email").value.trim(),password=$("#password").value,password2=$("#password2").value;
+ if(!apiReady()){$("#auth-msg").textContent="لم يتم إعداد Supabase بعد. راجع README وأضف بيانات مشروعك.";return}
+ if(!email||!password){$("#auth-msg").textContent="أدخل البريد الإلكتروني وكلمة المرور.";return}
+ if(password.length<6){$("#auth-msg").textContent="كلمة المرور يجب أن تكون 6 أحرف على الأقل.";return}
+ if(password!==password2){$("#auth-msg").textContent="كلمتا المرور غير متطابقتين.";return}
+ $("#signup").disabled=true;
+ try{
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/signup`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error_description||d.msg||d.message||"تعذر إنشاء الحساب");
+  if(d.access_token){saveSession(d);$("#password").value="";$("#password2").value="";await enter();}
+  else{$("#auth-msg").textContent="تم إنشاء الحساب. سجّل الدخول الآن بنفس البريد وكلمة المرور.";setSignupMode(false);}
+ }catch(e){$("#auth-msg").textContent=e.message}
+ finally{$("#signup").disabled=false}
+}
+
+const _tg=$("#toggle-signup");if(_tg)_tg.onclick=()=>setSignupMode(!signupMode);
+const _su=$("#signup");if(_su)_su.onclick=()=>signup();
+const _p2=$("#password2");if(_p2)_p2.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();signup()}});
 async function enter(){
  const s=authStore();
  if(!s)return;
