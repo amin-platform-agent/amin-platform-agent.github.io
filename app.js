@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "2.3.0";
+const APP_VERSION = "2.4.0";
 const SESSION_KEY = "amin_session";
 const $ = (s)=>document.querySelector(s);
 const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"]];
@@ -133,6 +133,66 @@ async function refresh(){
 function offline(v){$("#offline").classList.toggle("hidden",!v)}
 function stat(labelText,n){return `<article class="stat" data-search="${esc(labelText)}"><span>${labelText}</span><strong>${n}</strong><span>محسوب من قاعدة البيانات</span></article>`}
 function empty(msg="لا توجد بيانات بعد"){return `<div class="empty">${msg}</div>`}
+/* ---------- v2.4.0: quick add sheet and inline editors ---------- */
+function openSheet(title,html){const s=$("#sheet");$("#sheet-title").textContent=title;$("#sheet-body").innerHTML=html;s.classList.remove("hidden");document.body.classList.add("sheet-open")}
+function closeSheet(){const s=$("#sheet");if(!s)return;s.classList.add("hidden");$("#sheet-body").innerHTML="";document.body.classList.remove("sheet-open")}
+const EDIT_SPEC={
+ projects:[["name","اسم المشروع","text",true],["status","الحالة","select",[["active","نشط"],["paused","متوقف مؤقتًا"],["completed","مكتمل"]]],["due_date","الموعد","date"],["description","الوصف","textarea"]],
+ tasks:[["title","عنوان المهمة","text",true],["status","الحالة","select",[["new","جديدة"],["in_progress","قيد التنفيذ"],["waiting","بانتظار"],["completed","مكتملة"],["cancelled","ملغاة"]]],["priority","الأولوية","select",[["critical","حرجة"],["high","عالية"],["medium","متوسطة"],["low","منخفضة"]]],["project_id","المشروع","project"],["due_date","الاستحقاق","date"],["description","التفاصيل","textarea"]],
+ followups:[["subject","موضوع المتابعة","text",true],["contact_name","جهة المتابعة","text"],["status","الحالة","select",[["waiting","بانتظار الرد"],["needs_response","تحتاج ردًا مني"],["scheduled","مجدولة"],["completed","مكتملة"]]],["next_date","الموعد القادم","date"]],
+ ideas:[["title","عنوان الفكرة","text",true],["status","الحالة","select",[["inbox","واردة"],["review","قيد الدراسة"],["converted","تم تحويلها"]]],["description","التفاصيل","textarea"]]
+};
+const KIND_AR={projects:"مشروع",tasks:"مهمة",followups:"متابعة",ideas:"فكرة"};
+const KIND_PAGE={project:"projects",task:"tasks",followup:"followups",idea:"ideas"};
+function editorField(f,value){
+ const [k,labelText,type,extra]=f,id="ed-"+k;
+ if(type==="select")return `<label class="ed-field"><span>${esc(labelText)}</span><select id="${id}" name="${k}">${extra.map(([v,t])=>`<option value="${esc(v)}" ${String(value)===v?"selected":""}>${esc(t)}</option>`).join("")}</select></label>`;
+ if(type==="project")return `<label class="ed-field"><span>${esc(labelText)}</span><select id="${id}" name="${k}"><option value="">بدون مشروع</option>${cache.projects.map(p=>`<option value="${esc(p.id)}" ${String(value)===p.id?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>`;
+ if(type==="date")return `<label class="ed-field"><span>${esc(labelText)}</span><input id="${id}" name="${k}" type="date" title="يوم/شهر/سنة" aria-label="يوم/شهر/سنة" value="${esc(value||"")}"><small class="date-hint">بصيغة يوم/شهر/سنة</small></label>`;
+ if(type==="textarea")return `<label class="ed-field wide"><span>${esc(labelText)}</span><textarea id="${id}" name="${k}" rows="3">${esc(value||"")}</textarea></label>`;
+ return `<label class="ed-field wide"><span>${esc(labelText)}</span><input id="${id}" name="${k}" type="text" value="${esc(value||"")}" ${extra?"required":""}></label>`;
+}
+function openEditor(kind,id){
+ const row=id?cache[kind].find(x=>String(x.id)===String(id)):null;
+ if(id&&!row)return toast("لم يتم العثور على السجل، حدّث الصفحة");
+ openSheet((row?"تعديل ":"إضافة ")+KIND_AR[kind],`<form id="editor-form" class="ed-form">${EDIT_SPEC[kind].map(f=>editorField(f,row?row[f[0]]:"")).join("")}<div class="ed-actions"><button type="submit">حفظ</button><button type="button" class="ghost-btn" id="ed-cancel">إلغاء</button></div></form>`);
+ $("#ed-cancel").onclick=closeSheet;
+ $("#editor-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target;if(!form.reportValidity())return;
+  const data=cleanForm(e);
+  for(const k of Object.keys(data)){if(data[k]==="")delete data[k]}
+  if(kind==="tasks"&&!data.project_id)data.project_id=null;
+  const btn=form.querySelector('button[type="submit"]');btn.disabled=true;
+  try{
+   if(row){
+    await request(`${kind}?id=eq.${encodeURIComponent(row.id)}`,"PATCH",{...data,updated_at:new Date().toISOString()});
+    await logActivity("تعديل "+KIND_AR[kind],kind,row.id);
+   }else{
+    const defaults={projects:{status:"active"},tasks:{status:"new",priority:"medium"},followups:{status:"waiting"},ideas:{status:"inbox"}}[kind];
+    await request(kind,"POST",{...defaults,...data,owner_id:user.id});
+    await logActivity("إضافة "+KIND_AR[kind],kind);
+   }
+   closeSheet();toast(row?"تم التحديث":"تمت الإضافة");await refresh();
+  }catch(x){toast(x.message)}
+  finally{btn.disabled=false}
+ };
+ const first=$("#editor-form input,#editor-form textarea,#editor-form select");if(first)setTimeout(()=>first.focus(),90);
+}
+function quickAddTarget(kind){
+ closeSheet();current=kind;buildNav();render();
+ setTimeout(()=>{
+  const form=$("#content form");if(!form)return;
+  form.scrollIntoView({behavior:"smooth",block:"center"});
+  const first=form.querySelector("input,textarea,select");if(first)first.focus();
+  form.classList.add("form-flash");setTimeout(()=>form.classList.remove("form-flash"),1600);
+ },90);
+}
+function openQuickAdd(){
+ openSheet("إضافة جديدة",`<div class="qa-grid">${[["projects","مشروع","اسم وموعد وحالة"],["tasks","مهمة","أولوية واستحقاق"],["followups","متابعة","جهة وموعد"],["ideas","فكرة","احفظها الآن"]].map(([k,t,d])=>`<button type="button" class="qa-item" data-qa="${k}"><b>${esc(t)}</b><small>${esc(d)}</small></button>`).join("")}</div>`);
+ $("#sheet-body").querySelectorAll("[data-qa]").forEach(b=>b.onclick=()=>quickAddTarget(b.dataset.qa));
+}
+
 
 function render(){
  const searchBox=$("#global-search");if(searchBox)searchBox.value="";
@@ -142,7 +202,8 @@ function render(){
  if(current==="overview"){
   const open=cache.tasks.filter(x=>x.status!=="completed"&&x.status!=="cancelled");
   const late=open.filter(x=>x.due_date&&new Date(x.due_date)<new Date(new Date().toDateString()));
-  c.innerHTML=`<div class="grid">${stat("إجمالي المشاريع",cache.projects.length)}${stat("المهام المفتوحة",open.length)}${stat("المهام المتأخرة",late.length)}${stat("المتابعات",cache.followups.length)}</div>${deadlinePanel()}<div class="section-head"><h2>المشاريع النشطة</h2></div>${projectCards(cache.projects.filter(x=>x.status!=="completed"))}<div class="section-head"><h2>المهام القادمة</h2></div>${taskTable(sortedTasks(open).slice(0,6))}`;
+  c.innerHTML=`<div class="quick-bar"><button type="button" id="overview-add" class="qa-main">+ إضافة جديد</button><span class="muted">مشروع · مهمة · متابعة · فكرة</span></div><div class="grid">${stat("إجمالي المشاريع",cache.projects.length)}${stat("المهام المفتوحة",open.length)}${stat("المهام المتأخرة",late.length)}${stat("المتابعات",cache.followups.length)}</div>${deadlinePanel()}<div class="section-head"><h2>المشاريع النشطة</h2></div>${projectCards(cache.projects.filter(x=>x.status!=="completed"))}<div class="section-head"><h2>المهام القادمة</h2></div>${taskTable(sortedTasks(open).slice(0,6))}`;
+  const oa=$("#overview-add");if(oa)oa.onclick=openQuickAdd;
  }
  else if(current==="projects"){
   c.innerHTML=`<div class="section-head"><h2>إدارة المشاريع</h2><button id="export-projects" type="button">تصدير CSV</button></div><div class="panel"><form id="new-project" class="form-grid"><input name="name" placeholder="اسم المشروع" required><select name="status"><option value="active">نشط</option><option value="paused">متوقف مؤقتًا</option><option value="completed">مكتمل</option></select><input name="due_date" type="date" title="يوم/شهر/سنة" aria-label="يوم/شهر/سنة"><textarea name="description" placeholder="وصف المشروع"></textarea><p class="muted date-hint">التاريخ بصيغة يوم/شهر/سنة (مثال: 25/12/2026)</p><button>إضافة مشروع</button></form></div><div class="section-head"><h2>كل المشاريع</h2></div>${projectCards(cache.projects)}`;
@@ -239,6 +300,7 @@ function render(){
 
 /* ---------- restore helpers ---------- */
 const TABLE_AR={projects:"المشاريع",tasks:"المهام",followups:"المتابعات",ideas:"الأفكار"};
+const COL_AR={subject:"الموضوع",contact_name:"الجهة",status:"الحالة",next_date:"الموعد",title:"العنوان",name:"الاسم",due_date:"الموعد",created_at:"أُنشئ",action:"العملية",entity_type:"النوع"};
 const ALLOWED={projects:{status:["active","paused","completed"]},tasks:{status:["new","in_progress","waiting","completed","cancelled"],priority:["critical","high","medium","low"]},followups:{status:["waiting","needs_response","scheduled","completed"]},ideas:{status:["inbox","review","converted"]}};
 const FIELDS={projects:["name","description","status","due_date","created_at","updated_at"],tasks:["title","description","status","priority","due_date","created_at","updated_at"],followups:["subject","contact_name","next_date","status","created_at","updated_at"],ideas:["title","description","status","created_at","updated_at"]};
 function validISODate(v){const s=String(v);if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return !isNaN(d.getTime())&&d.toISOString().slice(0,10)===s}
@@ -331,7 +393,7 @@ function applyPageSearch(value){
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function projectCards(arr){
- if(!arr.length)return empty("لا توجد مشاريع مسجلة");
+ if(!arr.length)return empty("لا توجد مشاريع بعد — اضغط + إضافة جديد لتبدأ");
  return `<div class="project-grid">${arr.map(p=>`<article class="project-card" data-search="${esc([p.name,p.description,p.status].join(" "))}"><span class="pill">${esc(label(STATUS_AR,p.status))}</span><h3>${esc(p.name)}</h3><p>${esc(p.description||"لا يوجد وصف")}</p><small>الموعد: ${esc(p.due_date||"غير محدد")}</small><div class="toolbar"><button type="button" data-edit-project="${esc(p.id)}">تعديل</button><button type="button" class="danger-btn" data-delete-project="${esc(p.id)}">حذف</button></div></article>`).join("")}</div>`;
 }
 function sortedTasks(arr){
@@ -344,17 +406,17 @@ function filteredTasks(){
  return sortedTasks(cache.tasks.filter(t=>(taskFilters.status==="all"||t.status===taskFilters.status)&&(taskFilters.priority==="all"||t.priority===taskFilters.priority)));
 }
 function taskTable(arr){
- if(!arr.length)return empty("لا توجد مهام تطابق عوامل التصفية");
- return `<div class="panel table-wrap"><table><thead><tr><th>المهمة</th><th>الحالة</th><th>الأولوية</th><th>الاستحقاق</th><th>إجراءات</th></tr></thead><tbody>${arr.map(t=>`<tr data-search="${esc([t.title,t.description,t.status,t.priority].join(" "))}"><td>${esc(t.title)}</td><td>${esc(label(STATUS_AR,t.status))}</td><td>${esc(label(PRIORITY_AR,t.priority))}</td><td>${esc(t.due_date||"—")}</td><td><div class="toolbar">${t.status==="completed"?"مكتملة":`<button data-done="${esc(t.id)}">إكمال</button>`}<button data-edit-task="${esc(t.id)}" type="button">تعديل</button><button data-delete-task="${esc(t.id)}" class="danger-btn" type="button">حذف</button></div></td></tr>`).join("")}</tbody></table></div>`;
+ if(!arr.length)return empty("لا توجد مهام هنا بعد — اضغط + إضافة جديد لتبدأ");
+ return `<div class="panel table-wrap"><table><thead><tr><th>المهمة</th><th>الحالة</th><th>الأولوية</th><th>الاستحقاق</th><th>إجراءات</th></tr></thead><tbody>${arr.map(t=>`<tr data-search="${esc([t.title,t.description,t.status,t.priority].join(" "))}"><td data-label="المهمة">${esc(t.title)}</td><td data-label="الحالة">${esc(label(STATUS_AR,t.status))}</td><td data-label="الأولوية">${esc(label(PRIORITY_AR,t.priority))}</td><td data-label="الاستحقاق">${esc(t.due_date||"—")}</td><td><div class="toolbar">${t.status==="completed"?"مكتملة":`<button data-done="${esc(t.id)}">إكمال</button>`}<button data-edit-task="${esc(t.id)}" type="button">تعديل</button><button data-delete-task="${esc(t.id)}" class="danger-btn" type="button">حذف</button></div></td></tr>`).join("")}</tbody></table></div>`;
 }
 function recordTable(arr,kind,cols,withConvert=false){
  if(!arr.length)return empty();
  const actions=r=>`<div class="toolbar"><button type="button" data-edit-record="${esc(r.id)}" data-kind="${kind}">تعديل</button>${withConvert?`<button type="button" data-convert="${esc(r.id)}">تحويل</button>`:""}<button type="button" class="danger-btn" data-delete-record="${esc(r.id)}" data-kind="${kind}">حذف</button></div>`;
- return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}<th>إجراءات</th></tr></thead><tbody>${arr.map(o=>`<tr data-search="${esc(cols.map(c=>o[c]).join(" "))}">${cols.map(c=>`<td>${esc(c==="status"?label(STATUS_AR,o[c]):(o[c]||"—"))}</td>`).join("")}<td>${actions(o)}</td></tr>`).join("")}</tbody></table></div>`;
+ return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}<th>إجراءات</th></tr></thead><tbody>${arr.map(o=>`<tr data-search="${esc(cols.map(c=>o[c]).join(" "))}">${cols.map(c=>`<td data-label="${esc(COL_AR[c]||c)}">${esc(c==="status"?label(STATUS_AR,o[c]):(o[c]||"—"))}</td>`).join("")}<td>${actions(o)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function simpleTable(arr,cols){
  if(!arr.length)return empty();
- return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${arr.map(o=>`<tr>${cols.map(x=>`<td>${esc(o[x]||"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ return `<div class="panel table-wrap"><table><thead><tr>${cols.map(x=>`<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${arr.map(o=>`<tr>${cols.map(x=>`<td data-label="${esc(COL_AR[x]||x)}">${esc(o[x]||"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function deadlinePanel(){
  const today=new Date();today.setHours(0,0,0,0);
@@ -372,6 +434,12 @@ function downloadCSV(filename,rows){
 }
 
 $("#global-search").addEventListener("input",e=>applyPageSearch(e.target.value));
+const _fab=$("#fab");if(_fab)_fab.onclick=openQuickAdd;
+const _sc=$("#sheet-close");if(_sc)_sc.onclick=closeSheet;
+const _sh=$("#sheet");if(_sh)_sh.addEventListener("click",e=>{if(e.target.id==="sheet")closeSheet()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeSheet()});
+const _bt=$("#build-tag");if(_bt)_bt.textContent="v"+APP_VERSION;
+const _av=$("#auth-version");if(_av)_av.textContent="v"+APP_VERSION;
 $("#refresh-data").onclick=()=>refresh();
 
 document.addEventListener("click",async e=>{
@@ -385,54 +453,19 @@ document.addEventListener("click",async e=>{
    await logActivity("إكمال مهمة","task",done.dataset.done);
    toast("أُغلقت المهمة بنجاح");await refresh();
   }
-  if(editTask){
-   const t=cache.tasks.find(x=>String(x.id)===editTask.dataset.editTask);if(!t)return;
-   const title=prompt("عنوان المهمة",t.title);if(title===null)return;if(!title.trim())return toast("العنوان لا يمكن أن يكون فارغًا");
-   const due_date=prompt("تاريخ الاستحقاق بصيغة YYYY-MM-DD (اتركه فارغًا بلا موعد)",t.due_date||"");if(due_date===null)return;
-   const priority=prompt("الأولوية: critical أو high أو medium أو low",t.priority||"medium");if(priority===null)return;
-   if(!["critical","high","medium","low"].includes(priority))return toast("الأولوية غير صحيحة");
-   await request(`tasks?id=eq.${encodeURIComponent(t.id)}`,"PATCH",{title:title.trim(),due_date:due_date.trim()||null,priority,updated_at:new Date().toISOString()});
-   await logActivity("تعديل مهمة","task",t.id);toast("تم تحديث المهمة");await refresh();
-  }
+  if(editTask){openEditor("tasks",editTask.dataset.editTask);return}
   if(delTask){
    if(!confirm("حذف المهمة نهائيًا؟"))return;
    await request(`tasks?id=eq.${encodeURIComponent(delTask.dataset.deleteTask)}`,"DELETE");
    await logActivity("حذف مهمة","task",delTask.dataset.deleteTask);toast("تم حذف المهمة");await refresh();
   }
-  if(editProject){
-   const pr=cache.projects.find(x=>String(x.id)===editProject.dataset.editProject);if(!pr)return;
-   const name=prompt("اسم المشروع",pr.name);if(name===null)return;if(!name.trim())return toast("اسم المشروع مطلوب");
-   const description=prompt("وصف المشروع",pr.description||"");if(description===null)return;
-   const status=prompt("حالة المشروع: active أو paused أو completed",pr.status||"active");if(status===null)return;
-   if(!["active","paused","completed"].includes(status))return toast("حالة المشروع غير صحيحة");
-   await request(`projects?id=eq.${encodeURIComponent(pr.id)}`,"PATCH",{name:name.trim(),description,status,updated_at:new Date().toISOString()});
-   await logActivity("تعديل مشروع","project",pr.id);toast("تم تحديث المشروع");await refresh();
-  }
+  if(editProject){openEditor("projects",editProject.dataset.editProject);return}
   if(delProject){
    if(!confirm("حذف المشروع؟ المهام المرتبطة به ستبقى بدون مشروع."))return;
    await request(`projects?id=eq.${encodeURIComponent(delProject.dataset.deleteProject)}`,"DELETE");
    await logActivity("حذف مشروع","project",delProject.dataset.deleteProject);toast("تم حذف المشروع");await refresh();
   }
-  if(editRecord){
-   const kind=editRecord.dataset.kind;
-   const table=kind==="followup"?"followups":"ideas";
-   const r=cache[table].find(x=>String(x.id)===editRecord.dataset.editRecord);if(!r)return;
-   if(kind==="followup"){
-    const subject=prompt("موضوع المتابعة",r.subject);if(subject===null)return;if(!subject.trim())return toast("الموضوع مطلوب");
-    const next_date=prompt("موعد المتابعة القادمة YYYY-MM-DD",r.next_date||"");if(next_date===null)return;
-    const status=prompt("الحالة: waiting أو needs_response أو scheduled أو completed",r.status||"waiting");if(status===null)return;
-    if(!["waiting","needs_response","scheduled","completed"].includes(status))return toast("الحالة غير صحيحة");
-    await request(`followups?id=eq.${encodeURIComponent(r.id)}`,"PATCH",{subject:subject.trim(),next_date:next_date.trim()||null,status,updated_at:new Date().toISOString()});
-    await logActivity("تعديل متابعة","followup",r.id);
-   }else{
-    const title=prompt("عنوان الفكرة",r.title);if(title===null)return;if(!title.trim())return toast("العنوان مطلوب");
-    const status=prompt("الحالة: inbox أو review أو converted",r.status||"inbox");if(status===null)return;
-    if(!["inbox","review","converted"].includes(status))return toast("الحالة غير صحيحة");
-    await request(`ideas?id=eq.${encodeURIComponent(r.id)}`,"PATCH",{title:title.trim(),status,updated_at:new Date().toISOString()});
-    await logActivity("تعديل فكرة","idea",r.id);
-   }
-   toast("تم التحديث");await refresh();
-  }
+  if(editRecord){openEditor(editRecord.dataset.kind==="followup"?"followups":"ideas",editRecord.dataset.editRecord);return}
   if(delRecord){
    const table=delRecord.dataset.kind==="followup"?"followups":"ideas";
    if(!confirm("حذف هذا السجل نهائيًا؟"))return;
@@ -466,5 +499,16 @@ $("#logout").onclick=async()=>{
 window.addEventListener("online",()=>{offline(false);refresh()});
 window.addEventListener("offline",()=>{offline(true);$("#sync-status").textContent="غير متصل — لا تُعرض بيانات قديمة على أنها محدثة"});
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e});
-if("serviceWorker"in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(console.error));
+if("serviceWorker"in navigator){
+ const hadController=!!navigator.serviceWorker.controller;
+ navigator.serviceWorker.addEventListener("controllerchange",()=>{
+  if(!hadController)return;
+  if(sessionStorage.getItem("amin_sw_reloaded"))return;
+  sessionStorage.setItem("amin_sw_reloaded","1");
+  location.reload();
+ });
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("/sw.js").then(reg=>{if(reg.update)reg.update()}).catch(console.error);
+ });
+}
 if(authStore())enter();
