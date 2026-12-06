@@ -41,6 +41,7 @@ function showLogin(msg){
  if(msg)$("#auth-msg").textContent=msg;
 }
 
+const cleanForm=e=>{const o=Object.fromEntries(new FormData(e.target));for(const k of ["due_date","next_date"]){if(k in o&&!o[k])o[k]=null}return o};
 async function request(path,method="GET",body=null,retry=true){
  if(body&&typeof body==="object"){for(const k of ["due_date","next_date"]){if(k in body&&body[k]==="")body[k]=null}}
  if(!token&&!(await ensureSession()))throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
@@ -113,7 +114,6 @@ function render(){
  }
  else if(current==="projects"){
   c.innerHTML=`<div class="section-head"><h2>إدارة المشاريع</h2><button id="export-projects" type="button">تصدير CSV</button></div><div class="panel"><form id="new-project" class="form-grid"><input name="name" placeholder="اسم المشروع" required><select name="status"><option value="active">نشط</option><option value="paused">متوقف مؤقتًا</option><option value="completed">مكتمل</option></select><input name="due_date" type="date"><textarea name="description" placeholder="وصف المشروع"></textarea><button>إضافة مشروع</button></form></div><div class="section-head"><h2>كل المشاريع</h2></div>${projectCards(cache.projects)}`;
-const cleanForm=e=>{const o=Object.fromEntries(new FormData(e.target));for(const k of ["due_date","next_date"]){if(k in o&&!o[k])o[k]=null}return o};
   $("#new-project").onsubmit=async e=>{e.preventDefault();const d=cleanForm(e);try{await request("projects","POST",{...d,owner_id:user.id});await logActivity("إنشاء مشروع","project");toast("تمت إضافة المشروع");await refresh()}catch(x){toast(x.message)}};
   $("#export-projects").onclick=()=>downloadCSV("AMIN-projects.csv",cache.projects);
  }
