@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "2.4.1";
+const APP_VERSION = "2.4.2";
 const SESSION_KEY = "amin_session";
 const $ = (s)=>document.querySelector(s);
 const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"]];
