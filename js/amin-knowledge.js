@@ -23,7 +23,7 @@ function renderKnowledge(c){
 }
 function openNote(id){
  const n=id?cache.notes.find(x=>String(x.id)===String(id)):null;
- const links=n?cache.note_links.filter(l=>(l.source_type==="note"&&l.source_id===n.id)||(l.target_type==="note"&&l.target_id===n.id)):[];
+ const links=n?(cache.note_links||[]).filter(l=>(l.source_type==="note"&&l.source_id===n.id)||(l.target_type==="note"&&l.target_id===n.id)):[];
  openSheet(n?"تعديل ملاحظة":"ملاحظة جديدة",`
   <form id="note-form" class="ed-form">
    <label class="ed-field wide"><span>العنوان</span><input name="title" required value="${esc(n?n.title:"")}"></label>
@@ -86,7 +86,7 @@ function renderSearch(c){
    <p class="muted small-note">بحث نصي فوري في المهام والمشاريع والملاحظات والمستندات والأفكار والمتابعات والمواعيد والذاكرة والأهداف والقرارات، مع بحث دلالي اختياري بالمعنى.</p></div>
   <div class="panel"><div class="section-head"><h3>بحث دلالي بالمعنى</h3><button class="ghost-btn tiny" id="sem-index">فهرسة المحتوى</button></div>
    <form id="sem-form" class="inline-form"><input id="sem-q" placeholder="اسأل بالمعنى…"><button>بحث دلالي</button></form>
-   <div id="sem-out" class="muted small-note">عدد المقاطع المفهرسة: ${cache.embeddings.length}</div></div>
+   <div id="sem-out" class="muted small-note">عدد المقاطع المفهرسة: <span id="sem-count">…</span></div></div>
   <div id="gs-out"></div>`;
  $("#gs-form").onsubmit=e=>{e.preventDefault();K.q=$("#gs-q").value.trim();runSearch()};
  $("#sem-form").onsubmit=async e=>{
@@ -119,6 +119,7 @@ function renderSearch(c){
   }catch(x){out.innerHTML=`<p class="message">${esc(x.message)}</p>`}
  };
  runSearch();
+ request("embeddings?select=id&limit=1000").then(r=>{const el=$("#sem-count");if(el)el.textContent=r.length}).catch(()=>{});
 }
 function chunkText(t,size){const out=[];for(let i=0;i<t.length;i+=size)out.push(t.slice(i,i+size));return out.length?out:[t]}
 function runSearch(){
