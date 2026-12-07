@@ -113,10 +113,10 @@ function renderAgents(c){
    catch(x){const box=$("#orch-out");if(box)box.innerHTML=`<p class="message">${esc(x.message)}</p>`}
   };
  }else{
-  body.innerHTML=hist.length?`<div class="deadline-list">${hist.slice(0,25).map(r=>`<div class="deadline-item"><b>${esc(slugName(r.agent_slug)==="orchestrator"?"المنسّق":slugName(r.agent_slug))}</b><span>${esc(r.status)} · ${esc(relTime(r.created_at))} · ${esc((r.input||"").slice(0,60))}</span><button class="ghost-btn tiny" data-rrun="${esc(r.id)}">التفاصيل</button></div>`).join("")}</div>`:`<div class="empty">لا تشغيلات بعد.</div>`;
+  body.innerHTML=hist.length?`<div class="deadline-list">${hist.slice(0,25).map(r=>`<div class="deadline-item"><b>${esc(slugName(r.agent_slug)==="orchestrator"?"المنسّق":slugName(r.agent_slug))}</b><span>${esc(arVal(r.status))} · ${esc(relTime(r.created_at))} · ${esc((r.input||"").slice(0,60))}</span><button class="ghost-btn tiny" data-rrun="${esc(r.id)}">التفاصيل</button></div>`).join("")}</div>`:`<div class="empty">لا تشغيلات بعد.</div>`;
   body.querySelectorAll("[data-rrun]").forEach(b=>b.onclick=()=>{
    const r=hist.find(x=>x.id===b.dataset.rrun);
-   openSheet("تفاصيل التشغيل",`<p><b>الوكيل:</b> ${esc(slugName(r.agent_slug))}</p><p><b>الحالة:</b> ${esc(r.status)}</p><h4>الطلب</h4><pre class="file-text">${esc(r.input||"")}</pre><h4>النتيجة</h4><pre class="file-text">${esc(r.output||"—")}</pre>`);
+   openSheet("تفاصيل التشغيل",`<p><b>الوكيل:</b> ${esc(slugName(r.agent_slug))}</p><p><b>الحالة:</b> ${esc(arVal(r.status))}</p><h4>الطلب</h4><pre class="file-text">${esc(r.input||"")}</pre><h4>النتيجة</h4><pre class="file-text">${esc(r.output||"—")}</pre>`);
    $("#sheet-close").onclick=()=>$("#sheet").classList.add("hidden");
   });
  }

@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.5.2";
+const APP_VERSION = "3.6.0";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -13,6 +13,41 @@ const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
 window.AMIN={pages:{},plugins:[],hooks:{},ai:null};
 const ALL_TABLES=["projects","tasks","followups","ideas","activity_logs","subtasks","reminders","notes","documents","attachments","events","time_entries","goals","decisions","memory_entries","agents","project_templates","task_dependencies","plugins","agent_runs","note_links","attachment_versions","audit_logs"];
 function emptyCache(){const o={};for(const t of ALL_TABLES)o[t]=[];o.settings=null;return o;}
+
+/* ---------- عرض التفاصيل بشكل بشري ---------- */
+const FIELD_AR={status:"الحالة",note:"ملاحظة",provider:"المزود",model:"الموديل",priority:"الأولوية",title:"العنوان",due_date:"تاريخ الاستحقاق",action:"العملية",entity_type:"النوع",completed_at:"تاريخ الإكمال",tags:"الوسوم",importance:"الأهمية",seconds:"الثواني",kind:"النوع",email:"البريد",agent:"الوكيل",steps:"الخطوات",score:"الدرجة",reason:"السبب",amount:"المبلغ",count:"العدد",table:"الجدول",file:"الملف"};
+const VALUE_AR={done:"تم",error:"فشل",partial:"جزئي",running:"جارٍ",open:"مفتوح",closed:"مغلق",review:"مراجعة",completed:"مكتملة",new:"جديدة",in_progress:"قيد التنفيذ",cancelled:"ملغاة",active:"نشط",paused:"متوقف",pending:"معلّق",security:"الأمان",tasks:"المهام",projects:"المشاريع",notes:"الملاحظات",events:"المواعيد",goals:"الأهداف",documents:"المستندات",agents:"الوكلاء",plugins:"الإضافات",ai_provider_keys:"مفاتيح الذكاء الاصطناعي"};
+function arVal(v){
+ if(v===null||v===undefined||v==="")return "—";
+ if(typeof v==="boolean")return v?"نعم":"لا";
+ const s=String(v);
+ if(VALUE_AR[s])return VALUE_AR[s];
+ if(/^\d{4}-\d{2}-\d{2}T/.test(s))return new Date(s).toLocaleString("ar-EG");
+ if(/^\d{4}-\d{2}-\d{2}$/.test(s))return new Date(s+"T00:00").toLocaleDateString("ar-EG");
+ return s;
+}
+function humanize(o){
+ if(o===null||o===undefined)return "—";
+ if(typeof o!=="object")return arVal(o);
+ if(Array.isArray(o))return o.map(humanize).filter(Boolean).join("، ")||"—";
+ const keys=Object.keys(o);
+ const hasPair=("old" in o)&&("new" in o);
+ const rest=keys.filter(k=>k!=="old"&&k!=="new");
+ const parts=[];
+ if(hasPair){
+  const head=`من ${arVal(o.old)} إلى ${arVal(o.new)}`;
+  if(rest.length===1)parts.push(`${FIELD_AR[rest[0]]||rest[0]}: ${head}`);
+  else parts.push(head);
+ }
+ for(const k of rest){
+  if(hasPair&&rest.length===1)continue;
+  const v=o[k];
+  parts.push(`${FIELD_AR[k]||k}: ${typeof v==="object"?humanize(v):arVal(v)}`);
+ }
+ return parts.join(" · ")||"—";
+}
+AMIN.humanize=humanize;AMIN.arVal=arVal;
+
 function regPage(id,title,fn){AMIN.pages[id]={title,render:fn};if(!pages.some(p=>p[0]===id))pages.push([id,title]);}
 let isOwner=false, authMode="login";
 let token=null, refreshToken=null, user=null, current="overview", cache=emptyCache(), lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;

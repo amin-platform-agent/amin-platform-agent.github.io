@@ -163,7 +163,7 @@ function renderSecurity(c){
   body.innerHTML=`<div class="panel"><div class="section-head"><h3>سجل التدقيق (${rows.length})</h3><div class="toolbar"><button class="ghost-btn tiny" id="aud-csv">تصدير CSV</button></div></div>
    <form id="aud-form" class="inline-form"><input id="aud-q" placeholder="ابحث في السجل…" value="${esc(S.logFilter)}"><button>بحث</button></form>
    ${rows.length?`<div class="table-wrap"><table><thead><tr><th>الوقت</th><th>العملية</th><th>النوع</th><th>التفاصيل</th></tr></thead><tbody>
-   ${rows.slice(0,120).map(a=>`<tr><td data-label="الوقت">${esc(relTime(a.created_at||a.ts))}</td><td data-label="العملية">${esc(a.action||"")}</td><td data-label="النوع">${esc(a.entity_type||"")}</td><td data-label="التفاصيل">${esc(typeof a.details==="object"?JSON.stringify(a.details).slice(0,80):String(a.details||""))}</td></tr>`).join("")}
+   ${rows.slice(0,120).map(a=>`<tr><td data-label="الوقت">${esc(relTime(a.created_at||a.ts))}</td><td data-label="العملية">${esc(a.action||"")}</td><td data-label="النوع">${esc(arVal(a.entity_type||""))}</td><td data-label="التفاصيل">${esc(humanize(a.details||""))}</td></tr>`).join("")}
    </tbody></table></div>`:`<div class="empty">لا سجلات.</div>`}</div>`;
   $("#aud-form").onsubmit=e=>{e.preventDefault();S.logFilter=$("#aud-q").value.trim();renderSecurity(c)};
   $("#aud-csv").onclick=()=>{download(`amin-audit-${new Date().toISOString().slice(0,10)}.csv`,csvExport(rows),"text/csv;charset=utf-8");toast("تم تصدير CSV")};
