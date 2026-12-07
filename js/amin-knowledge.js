@@ -83,7 +83,7 @@ function linkLabel(l){
 function renderSearch(c){
  c.innerHTML=`<div class="section-head"><h2>البحث</h2></div>
   <div class="panel"><form id="gs-form" class="inline-form"><input id="gs-q" placeholder="ابحث في كل الأنواع…" value="${esc(K.q)}"><button>بحث</button></form>
-   <p class="muted small-note">بحث نصي فوري في المهام والمشاريع والملاحظات والمستندات والأفكار والمتابعات والمواعيد والذاكرة والأهداف والقرارات، مع بحث دلالي اختياري بالمعنى.</p></div>
+   <p class="muted small-note">بحث نصي فوري في المهام والمشاريع والملاحظات والمستندات والأفكار والمتابعات والمواعيد والذاكرة والأهداف والقرارات. البحث بالمعنى يحتاج مفتاح OpenAI؛ مع Google Gemini بيشتغل البحث النصي المرتّب بدلًا منه.</p></div>
   <div class="panel"><div class="section-head"><h3>بحث دلالي بالمعنى</h3><button class="ghost-btn tiny" id="sem-index">فهرسة المحتوى</button></div>
    <form id="sem-form" class="inline-form"><input id="sem-q" placeholder="اسأل بالمعنى…"><button>بحث دلالي</button></form>
    <div id="sem-out" class="muted small-note">عدد المقاطع المفهرسة: <span id="sem-count">…</span></div></div>
@@ -97,7 +97,10 @@ function renderSearch(c){
    if(!emb.vectors||!emb.vectors.length)throw new Error("تعذر توليد تضمين للسؤال");
    const rows=await request("rpc/api_match_embeddings","POST",{p_query:emb.vectors[0],p_count:8});
    out.innerHTML=rows.length?`<div class="deadline-list">${rows.map(r=>`<div class="deadline-item"><b>${esc((r.content||"").slice(0,120))}</b><span>${esc(r.source_type)} · تشابه ${(r.score*100).toFixed(0)}%</span></div>`).join("")}</div>`:`<p class="muted">لا نتائج دلالية. فهرس المحتوى أولًا.</p>`;
-  }catch(x){out.innerHTML=`<p class="message">${esc(x.message)}</p>`}
+  }catch(x){
+   K.q=q; runSearch();
+   out.innerHTML=`<p class="muted small-note">البحث بالمعنى غير مفعّل على المزود الحالي (${esc(x.message)}). النتائج اللي تحت من بحث نصي مرتّب في كل الأنواع.</p>`;
+  }
  };
  $("#sem-index").onclick=async()=>{
   const out=$("#sem-out");out.innerHTML="جارٍ الفهرسة…";
@@ -116,7 +119,7 @@ function renderSearch(c){
    }
    await refresh();
    out.innerHTML=`تمت فهرسة ${done} مقطع من ${sources.length} مصدر.`;
-  }catch(x){out.innerHTML=`<p class="message">${esc(x.message)}</p>`}
+  }catch(x){out.innerHTML=`<p class="muted small-note">الفهرسة بالمعنى غير متاحة على المزود الحالي: ${esc(x.message)}. البحث النصي شغال عادي في نفس الصفحة.</p>`}
  };
  runSearch();
  request("embeddings?select=id&limit=1000").then(r=>{const el=$("#sem-count");if(el)el.textContent=r.length}).catch(()=>{});

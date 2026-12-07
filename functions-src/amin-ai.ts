@@ -129,6 +129,40 @@ async function geminiChat(model: string, apiKey: string, payload: any, fetchImpl
   if (timedOut) return { ok: false, busy: false, status: 504, error: "المزود بطيء في الرد، جرب تاني", tried: plan };
   return { ok: false, busy: false, status: lastErr.status, error: lastErr.msg, tried: plan };
 }
+async function geminiChatJson(model: string, apiKey: string, payload: any, fetchImpl: any = fetch) {
+  let listed: string[] = [];
+  try { const l = await listModels("gemini", apiKey, "", fetchImpl); listed = (l.models || []).map((m: any) => String(m.id)); } catch (_) {}
+  const lites = listed.filter((id: string) => /flash-lite/.test(id));
+  const plan: string[] = [];
+  for (const m of [lites[0], lites[1], listed[0], model]) { if (m && !plan.includes(m)) plan.push(m); if (plan.length === 2) break; }
+  let lastErr: any = { status: 400, msg: "\u0627\u0644\u0645\u0648\u062f\u064a\u0644 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d" };
+  for (const m of plan) {
+    const ctl: any = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer: any = ctl ? setTimeout(() => { try { ctl.abort(); } catch (_) {} }, 24000) : null;
+    try {
+      const r: any = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), ...(ctl ? { signal: ctl.signal } : {}) });
+      if (timer) clearTimeout(timer);
+      const out = await r.json();
+      if (r.ok) {
+        const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
+        if (text) return { ok: true, answer: text, model: m, usage: out.usageMetadata || null, tried: plan };
+        lastErr = { status: 200, msg: "\u0631\u062f \u0641\u0627\u0631\u063a \u0645\u0646 \u0627\u0644\u0645\u0632\u0648\u062f" };
+        continue;
+      }
+      lastErr = { status: r.status, msg: out.error?.message || "\u0631\u0641\u0636 Gemini \u0627\u0644\u0637\u0644\u0628" };
+      if ([404, 429, 500, 503].includes(r.status)) continue;
+      break;
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      if ((e as Error).name === "AbortError") { lastErr = { status: 0, msg: "timeout" }; continue; }
+      return { ok: false, busy: false, status: 0, error: "\u062a\u0639\u0630\u0631 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u0628\u0645\u0632\u0648\u062f \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a\u060c \u062c\u0631\u0628 \u062a\u0627\u0646\u064a", tried: plan };
+    }
+  }
+  if (lastErr.msg === "timeout") return { ok: false, busy: false, status: 504, error: "\u0627\u0644\u0645\u0632\u0648\u062f \u0628\u0637\u064a\u0621 \u0641\u064a \u0627\u0644\u0631\u062f\u060c \u062c\u0631\u0628 \u062a\u0627\u0646\u064a", tried: plan };
+  const ml = String(lastErr.msg).toLowerCase();
+  if ([429, 500, 503].includes(lastErr.status) || /high demand|overloaded|unavailable/.test(ml)) return { ok: false, busy: true, status: 503, error: "\u062c\u0648\u062c\u0644 \u0645\u0634\u063a\u0648\u0644\u0629 \u062f\u0644\u0648\u0642\u062a\u064a\u060c \u062c\u0631\u0628 \u0628\u0639\u062f \u0644\u062d\u0637\u0627\u062a", tried: plan };
+  return { ok: false, busy: false, status: lastErr.status, error: lastErr.msg, tried: plan };
+}
 async function chat(pick: any, apiKey: string, body: any) {
   const model = String(pick.model || DEFAULTS[pick.provider] || "");
   const msgs = messagesOf(body);
@@ -140,7 +174,7 @@ async function chat(pick: any, apiKey: string, body: any) {
     const sys = msgs.filter(m => m.role === "system").map(m => m.content).join("\n\n");
     const contents = msgs.filter(m => m.role !== "system").map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
     const payload = { systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } };
-    const g: any = await geminiChat(model, apiKey, payload);
+    const g: any = json ? await geminiChatJson(model, apiKey, payload) : await geminiChat(model, apiKey, payload);
     if (g.ok) return response({ answer: g.answer, provider: "gemini", model: g.model, usage: g.usage });
     return response({ error: g.busy ? g.error : g.error + " (الموديل المطلوب: " + model + ")", provider: "gemini", busy: !!g.busy, tried: g.tried }, g.busy ? 503 : g.status);
   }
@@ -155,8 +189,19 @@ async function chat(pick: any, apiKey: string, body: any) {
 async function embed(pick: any, apiKey: string, body: any) {
   const inputs = (Array.isArray(body.input) ? body.input : [body.input]).map((t: any) => String(t || "").slice(0, 8000)).filter(Boolean).slice(0, 32);
   if (!inputs.length) return response({ error: "لا يوجد نص للتضمين" }, 400);
+  if (pick.provider === "gemini") {
+    const gm = String(body.model || "gemini-embedding-001");
+    const vectors: any[] = [];
+    for (const t of inputs.slice(0, 8)) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(gm)}:embedContent?key=${encodeURIComponent(apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: "models/" + gm, content: { parts: [{ text: t }] } }) });
+      const out = await r.json();
+      if (!r.ok) return response({ error: out.error?.message || "تعذر توليد التضمينات", provider: "gemini", model: gm }, r.status);
+      vectors.push(out.embedding?.values || []);
+    }
+    return response({ vectors, model: gm, dims: vectors[0]?.length || 0, provider: "gemini" });
+  }
   const base = pick.provider === "custom" ? String(pick.base_url || "").replace(/\/+$/, "") : BASE[pick.provider];
-  if (!base || pick.provider === "gemini") return response({ error: "البحث الدلالي يحتاج مفتاح OpenAI أو خدمة متوافقة مع OpenAI" }, 400);
+  if (!base) return response({ error: "أضف رابط الخدمة (Base URL) لهذا المزود في الإعدادات" }, 400);
   const model = pick.provider === "openai" ? "text-embedding-3-small" : (pick.model || "text-embedding-3-small");
   const r = await fetch(`${base}/embeddings`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model, input: inputs }) });
   const out = await r.json();
