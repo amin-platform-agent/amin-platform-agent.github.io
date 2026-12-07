@@ -218,3 +218,25 @@ span.prio.prio-critical,span.prio.prio-high,span.prio.prio-medium,span.prio.prio
  #f-filter input,#f-filter select,#f-filter button{width:100%;min-width:0}
  #f-filter button{padding:11px}
 }
+
+/* v3.2.0 — التقويم الذكي */
+.cp-month-head{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;color:var(--muted);font-size:11px;text-align:center;margin-bottom:8px}
+.cp-month{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cp-day{min-height:86px;border:1px solid var(--line);border-radius:10px;padding:6px;background:#101019;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.cp-day b{font-size:12px;color:#cfcbe0}
+.cp-day.cp-today{border-color:var(--purple);box-shadow:0 0 0 1px #a78bfa55}
+.cp-day.cp-dim{opacity:.45}
+.cp-mini{font-size:10px;background:#2b2142;border-radius:6px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d9d2ff}
+.cp-mini.cp-clash{background:#4a1f27;color:#ffb3ba}
+.cp-week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.cp-wcol{border:1px solid var(--line);border-radius:10px;padding:8px;background:#101019;min-height:150px;display:flex;flex-direction:column;gap:5px}
+.cp-wcol.cp-today{border-color:var(--purple)}
+.cp-chip-mini{font-size:11px;background:#2b2142;border-radius:7px;padding:4px 6px;color:#d9d2ff}
+.cp-chip-mini.cp-clash{background:#4a1f27;color:#ffb3ba}
+@media(max-width:650px){
+ .cp-month,.cp-week{grid-template-columns:1fr}
+ .cp-month-head{display:none}
+ .cp-day{min-height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}
+ .cp-day b{min-width:22px}
+ .cp-wcol{min-height:auto}
+}
