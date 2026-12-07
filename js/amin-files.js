@@ -46,9 +46,9 @@ function renderFiles(c){
    <button>تصفية</button></form>
    <p class="muted small-note">الملفات محفوظة في مخزن خاص (bucket amin-files) ومحمية بسياسات صاحب الحساب؛ المعاينة برابط موقّع مؤقت.</p></div>
   <div class="panel">${list.length?`<div class="table-wrap"><table><thead><tr><th>الملف</th><th>النوع</th><th>الحجم</th><th>الإصدار</th><th>الوسوم</th><th>مشروع</th><th></th></tr></thead><tbody>${list.map(a=>`<tr>
-   <td>${esc(a.file_name)}</td><td>${esc(String(a.mime_type||"—").split("/").pop())}</td><td>${humanSize(a.size_bytes)}</td>
-   <td>v${esc(a.current_version||1)}</td><td>${(a.tags||[]).map(t=>badge(t)).join(" ")||"—"}</td>
-   <td>${esc((projectById(a.project_id)||{}).name||"—")}</td>
+   <td data-label="الملف">${esc(a.file_name)}</td><td data-label="النوع">${esc(String(a.mime_type||"—").split("/").pop())}</td><td data-label="الحجم">${humanSize(a.size_bytes)}</td>
+   <td data-label="الإصدار">v${esc(a.current_version||1)}</td><td data-label="الوسوم">${(a.tags||[]).map(t=>badge(t)).join(" ")||"—"}</td>
+   <td data-label="مشروع">${esc((projectById(a.project_id)||{}).name||"—")}</td>
    <td class="row-actions"><button class="ghost-btn tiny" data-prev="${esc(a.id)}">معاينة</button><button class="ghost-btn tiny" data-an="${esc(a.id)}">تحليل</button><button class="ghost-btn tiny" data-ver="${esc(a.id)}">إصدار جديد</button><button class="danger-btn tiny" data-del="${esc(a.id)}">حذف</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty">لا ملفات بعد — ارفع أول ملف.</div>`}</div>
   <input id="f-replace" type="file" style="display:none">`;
  $("#f-up").onchange=async e=>{const files=[...e.target.files||[]];if(!files.length)return;await doUpload(files);e.target.value=""};

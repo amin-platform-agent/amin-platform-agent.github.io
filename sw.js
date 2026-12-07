@@ -1,5 +1,5 @@
-const CACHE="amin-shell-v3.1.1";
-const SHELL=["/","/index.html","/styles.css?v=3.1.1","/js/amin-ai.js?v=3.1.1","/js/amin-files.js?v=3.1.1","/js/amin-knowledge.js?v=3.1.1","/js/amin-tasks.js?v=3.1.1","/js/amin-time.js?v=3.1.1","/app.js?v=3.1.1","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
+const CACHE="amin-shell-v3.1.2";
+const SHELL=["/","/index.html","/styles.css?v=3.1.2","/js/amin-ai.js?v=3.1.2","/js/amin-files.js?v=3.1.2","/js/amin-knowledge.js?v=3.1.2","/js/amin-tasks.js?v=3.1.2","/js/amin-time.js?v=3.1.2","/app.js?v=3.1.2","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  const keys=await caches.keys();
