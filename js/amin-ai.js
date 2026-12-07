@@ -244,7 +244,7 @@ function renderSettings(c){
   <div class="panel"><h3>إضافة / تحديث مفتاح</h3>
    <form id="prov-form" class="form-grid">
     <select name="provider" id="prov-select">${PROVIDERS.map(([k,n])=>`<option value="${k}">${esc(n)}</option>`).join("")}</select>
-    <input name="model" id="prov-model" placeholder="الموديل (اختياري)">
+    <div class="model-row"><select name="model" id="prov-model"><option value="">الموديل (تلقائي)</option></select><button type="button" class="ghost-btn" id="prov-refresh">تحديث القائمة</button></div>
     <input name="base_url" id="prov-base" class="hidden" placeholder="https://your-endpoint/v1">
     <input name="api_key" type="password" autocomplete="off" placeholder="المفتاح" required>
     <button>حفظ المفتاح</button>
@@ -253,7 +253,9 @@ function renderSettings(c){
    <small>مزود مخصص = أي خدمة متوافقة مع OpenAI (مثل خدمة محلية تفتح رابطًا عامًا). لا تضع المفتاح في ملفات المشروع.</small></div>
   <div class="panel"><h3>تثبيت التطبيق</h3><p class="muted">ثبّت AMIN على شاشة الهاتف الرئيسية ليعمل كتطبيق مستقل.</p><button id="install-app" type="button">تثبيت AMIN على هذا الجهاز</button><p id="install-note" class="muted"></p></div>`;
  loadProviders();
- $("#prov-select").onchange=e=>{const custom=e.target.value==="custom";$("#prov-base").classList.toggle("hidden",!custom)};
+ loadModels($("#prov-select").value);
+ $("#prov-refresh").onclick=()=>loadModels($("#prov-select").value);
+ $("#prov-select").onchange=e=>{const custom=e.target.value==="custom";$("#prov-base").classList.toggle("hidden",!custom);loadModels(e.target.value)};
  $("#prov-form").onsubmit=async e=>{
   e.preventDefault();const f=new FormData(e.target);const msg=$("#prov-msg");
   const btn=e.target.querySelector('button[type="submit"],button');btn.disabled=true;msg.className="muted";msg.textContent="جارٍ التحقق من المفتاح…";
@@ -268,6 +270,20 @@ function renderSettings(c){
   if(deferredInstall){deferredInstall.prompt();deferredInstall=null;return}
   $("#install-note").textContent="على iPhone: افتح التطبيق في Safari ثم مشاركة ← إضافة إلى الشاشة الرئيسية. على أندرويد: قائمة المتصفح ← تثبيت التطبيق.";
  };
+}
+async function loadModels(prov){
+ const sel=$("#prov-model");if(!sel)return;const msg=$("#prov-msg");
+ const cur=sel.value;sel.innerHTML='<option value="">جارٍ تحميل الموديلات…</option>';
+ try{
+  const d=await aiCall({action:"models",provider:prov||""});const list=Array.isArray(d.models)?d.models:[];
+  sel.innerHTML='<option value="">الموديل (تلقائي — أول موديل مناسب)</option>'+list.map(m=>`<option value="${esc(m.id)}">${esc(m.name||m.id)} — ${esc(m.id)}</option>`).join("");
+  if(cur&&list.some(m=>String(m.id)===cur))sel.value=cur;
+  else if(list.length){const f=list.find(m=>String(m.id).includes("flash"))||list[0];sel.value=f.id}
+  if(msg){msg.className=list.length?"muted":"message";msg.textContent=list.length?`تم تحميل ${list.length} موديل من ${providerLabel(d.provider)}`:"تعذر تحميل الموديلات: "+(d.error||"لا توجد موديلات متاحة")}
+ }catch(x){
+  sel.innerHTML='<option value="">الموديل (تلقائي)</option>';
+  if(msg){msg.className="message";msg.textContent="تعذر تحميل الموديلات: "+x.message}
+ }
 }
 async function loadProviders(){
  const box=$("#prov-list");if(!box)return;
