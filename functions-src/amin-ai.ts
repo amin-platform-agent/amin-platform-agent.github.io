@@ -43,10 +43,10 @@ function rankChat(models: any[]) {
   return chat.slice().sort((a: any, b: any) => score(String(a.id)) - score(String(b.id)));
 }
 
-async function listModels(provider: string, apiKey: string, baseUrl: string) {
+async function listModels(provider: string, apiKey: string, baseUrl: string, fetchImpl: any = fetch) {
   try {
     if (provider === "gemini") {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      const r = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
       const out = await r.json();
       if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
       const models = rankChat((out.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name })));
@@ -54,12 +54,33 @@ async function listModels(provider: string, apiKey: string, baseUrl: string) {
     }
     const base = provider === "custom" ? String(baseUrl || "").replace(/\/+$/, "") : BASE[provider];
     if (!base) return { ok: false, status: 400, error: "أضف رابط الخدمة", models: [] as any[] };
-    const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+    const r = await fetchImpl(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
     const out = await r.json();
     if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
     const models = rankChat((out.data || out.models || []).map((m: any) => ({ id: m.id || m.name, name: m.name || m.id })));
     return { ok: true, status: 200, models };
   } catch (e) { return { ok: false, status: 0, error: (e as Error).message, models: [] as any[] } }
+}
+
+async function geminiChat(model: string, apiKey: string, payload: any, fetchImpl: any = fetch) {
+  const candidates: string[] = [model].filter(Boolean);
+  try { const listed = await listModels("gemini", apiKey, "", fetchImpl); for (const mm of (listed.models || [])) { const id = String(mm.id); if (!candidates.includes(id)) candidates.push(id); } } catch (_) {}
+  while (candidates.length > 6) candidates.pop();
+  let lastErr: any = { status: 400, msg: "الموديل غير متاح" };
+  for (const m of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r: any = await fetchImpl(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const out = await r.json();
+    if (r.ok) {
+      const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
+      return { ok: true, answer: text, model: m, usage: out.usageMetadata || null, tried: candidates.slice(0, 8) };
+    }
+    lastErr = { status: r.status, msg: out.error?.message || "رفض Gemini الطلب" };
+    const _ml = String(lastErr.msg).toLowerCase();
+    const _modelIssue = r.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|multiturn|not enabled|not allowed/.test(_ml);
+    if (!_modelIssue) break;
+  }
+  return { ok: false, status: lastErr.status, error: lastErr.msg, tried: candidates.slice(0, 8) };
 }
 
 async function chat(pick: any, apiKey: string, body: any) {
@@ -72,23 +93,10 @@ async function chat(pick: any, apiKey: string, body: any) {
   if (pick.provider === "gemini") {
     const sys = msgs.filter(m => m.role === "system").map(m => m.content).join("\n\n");
     const contents = msgs.filter(m => m.role !== "system").map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
-    const candidates: string[] = [model].filter(Boolean);
-    try { const listed = await listModels("gemini", apiKey, ""); for (const mm of (listed.models || [])) { const id = String(mm.id); if (!candidates.includes(id)) candidates.push(id); } } catch (_) {}
-    while (candidates.length > 6) candidates.pop();
-    for (const m of candidates) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } }) });
-      const out = await r.json();
-      if (r.ok) {
-        const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
-        return response({ answer: text, provider: "gemini", model: m, usage: out.usageMetadata || null });
-      }
-      lastErr = { status: r.status, msg: out.error?.message || "رفض Gemini الطلب" };
-      const _ml = String(lastErr.msg).toLowerCase();
-      const _modelIssue = r.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|multiturn|not enabled|not allowed/.test(_ml);
-      if (!_modelIssue) break;
-    }
-    return response({ error: lastErr.msg + " (الموديل المطلوب: " + model + ")", provider: "gemini", tried: candidates.slice(0, 8) }, lastErr.status);
+    const payload = { systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } };
+    const g: any = await geminiChat(model, apiKey, payload);
+    if (g.ok) return response({ answer: g.answer, provider: "gemini", model: g.model, usage: g.usage });
+    return response({ error: g.error + " (الموديل المطلوب: " + model + ")", provider: "gemini", tried: g.tried }, g.status);
   }
   const base = pick.provider === "custom" ? String(pick.base_url || "").replace(/\/+$/, "") : BASE[pick.provider];
   if (!base) return response({ error: "أضف رابط الخدمة (Base URL) لهذا المزود في الإعدادات" }, 400);
@@ -117,6 +125,32 @@ Deno.serve(async req => {
     const { user, admin } = await auth(req);
     const body = await req.json();
     const action = String(body.action || "chat");
+    if (action === "selftest") {
+      const RAW = [
+        { name: "models/gemini-2.5-flash-preview-tts", displayName: "TTS", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash-image", displayName: "Image", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/text-embedding-004", displayName: "Embedding", supportedGenerationMethods: ["embedContent"] },
+        { name: "models/imagen-3.0-generate-002", displayName: "Imagen", supportedGenerationMethods: ["predict"] },
+        { name: "models/gemini-2.0-flash-live-001", displayName: "Live", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-pro", displayName: "Pro", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-2.5-flash", displayName: "2.5 Flash", supportedGenerationMethods: ["generateContent"] },
+        { name: "models/gemini-flash-latest", displayName: "Flash latest", supportedGenerationMethods: ["generateContent"] }
+      ];
+      const calls: string[] = [];
+      const fakeFetch = async (url: string) => {
+        if (String(url).includes("/v1beta/models?key=")) return { ok: true, status: 200, json: async () => ({ models: RAW }) } as any;
+        const m = decodeURIComponent(String(url).split("/models/")[1].split(":generateContent")[0]);
+        calls.push(m);
+        if (calls.length < 3) return { ok: false, status: 404, json: async () => ({ error: { message: "models/" + m + " is not found for API version v1beta, or is not supported for generateContent." } }) } as any;
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: "pong" }] } }], usageMetadata: { totalTokenCount: 7 } }) } as any;
+      };
+      const listed = await listModels("gemini", "fake-key", "", fakeFetch);
+      const order = (listed.models || []).map((m: any) => String(m.id));
+      const bad = order.filter((id: string) => /tts|image|imagen|embed|live|vision|learnlm|aqa|audio/.test(id));
+      const g: any = await geminiChat("gemini-2.5-flash-preview-tts", "fake-key", { contents: [{ role: "user", parts: [{ text: "ping" }] }] }, fakeFetch);
+      const pass = g.ok === true && g.model === "gemini-flash-latest" && g.answer === "pong" && bad.length === 0 && order[0] === "gemini-2.5-flash";
+      return response({ pass, order, bad, calls, winner: g.model, answer: g.answer, error: g.error || null });
+    }
     const { data: keys, error } = await admin.from("ai_provider_keys").select("provider,encrypted_key,iv,base_url,model,is_active,updated_at").eq("owner_id", user.id).order("updated_at", { ascending: false });
     if (error) throw error;
     if (!keys || !keys.length) return response({ error: "أضف مفتاح مزود ذكاء اصطناعي أولًا من إعدادات AI" }, 400);
