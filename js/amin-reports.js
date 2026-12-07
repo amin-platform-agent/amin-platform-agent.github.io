@@ -43,7 +43,8 @@ function historyWeeks(n){
   const start=new Date(end.getTime()-7*DAY);
   const doneIn=cache.tasks.filter(t=>t.completed_at&&new Date(t.completed_at)>=start&&new Date(t.completed_at)<end).length;
   const createdIn=cache.tasks.filter(t=>new Date(t.created_at)>=start&&new Date(t.created_at)<end).length;
-  out.push({label:`${fmtDate(start).slice(0,5)}`,start,end,doneIn,createdIn});
+  const lbl=d=>`${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}`;
+  out.push({label:lbl(start),start,end,doneIn,createdIn});
  }
  return out;
 }
