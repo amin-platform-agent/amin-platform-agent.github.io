@@ -105,12 +105,12 @@ function renderAgents(c){
    <p class="muted small-note">اكتب هدف كبير، المنسّق هيقسّمه لخطوات ويوزّعها على الوكلاء بالترتيب ويرجّع خلاصة موحّدة.</p>
    <form id="orch-form" class="ed-form"><label class="ed-field wide"><span>الهدف</span><textarea name="goal" rows="3" placeholder="مثال: جهّز خطة إطلاق المنتج الشهر الجاي"></textarea></label>
    <div class="ed-actions"><button type="submit">شغّل المنسّق</button></div></form>
-   <div id="orch-out" class="muted"></div></div>`;
+   <div id="orch-out" class="muted">${A.lastOrch?`<div class="panel"><h4>آخر خلاصة</h4><pre class="file-text">${esc(A.lastOrch)}</pre></div>`:""}</div></div>`;
   $("#orch-form").onsubmit=async e=>{
    e.preventDefault();const goal=new FormData(e.target).get("goal").trim();if(!goal)return;
    const out=$("#orch-out");out.innerHTML="جارٍ التخطيط والتشغيل…";
-   try{const s=await orchestrate(goal);out.innerHTML=`<div class="panel"><h4>الخلاصة</h4><pre class="file-text">${esc(s)}</pre></div>`}
-   catch(x){out.innerHTML=`<p class="message">${esc(x.message)}</p>`}
+   try{const s=await orchestrate(goal);A.lastOrch=s;const box=$("#orch-out");if(box)box.innerHTML=`<div class="panel"><h4>الخلاصة</h4><pre class="file-text">${esc(s)}</pre></div>`}
+   catch(x){const box=$("#orch-out");if(box)box.innerHTML=`<p class="message">${esc(x.message)}</p>`}
   };
  }else{
   body.innerHTML=hist.length?`<div class="deadline-list">${hist.slice(0,25).map(r=>`<div class="deadline-item"><b>${esc(slugName(r.agent_slug)==="orchestrator"?"المنسّق":slugName(r.agent_slug))}</b><span>${esc(r.status)} · ${esc(relTime(r.created_at))} · ${esc((r.input||"").slice(0,60))}</span><button class="ghost-btn tiny" data-rrun="${esc(r.id)}">التفاصيل</button></div>`).join("")}</div>`:`<div class="empty">لا تشغيلات بعد.</div>`;
