@@ -8,8 +8,8 @@ const fmtDate=d=>d?new Date(d).toLocaleDateString("ar-EG",{day:"2-digit",month:"
 
 function kpis(){
  const tasks=cache.tasks||[];
- const done=tasks.filter(t=>t.status==="done");
- const open=tasks.filter(t=>t.status!=="done");
+ const DONE=new Set(["completed","done"]);const done=tasks.filter(t=>DONE.has(t.status));
+ const open=tasks.filter(t=>!DONE.has(t.status)&&t.status!=="cancelled");
  const overdue=open.filter(t=>t.due_date&&new Date(t.due_date)<new Date());
  const withDue=done.filter(t=>t.due_date&&t.completed_at);
  const onTime=withDue.filter(t=>new Date(t.completed_at)<=new Date(t.due_date+"T23:59:59"));
@@ -50,7 +50,7 @@ function historyWeeks(n){
 
 /* ---------- توقع التأخير ---------- */
 function riskList(){
- const open=(cache.tasks||[]).filter(t=>t.status!=="done");
+ const open=(cache.tasks||[]).filter(t=>!["completed","done","cancelled"].includes(t.status));
  const deps=cache.task_dependencies||[];
  return open.map(t=>{
   let score=0;const why=[];
