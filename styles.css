@@ -211,3 +211,10 @@ span.prio.prio-critical,span.prio.prio-high,span.prio.prio-medium,span.prio.prio
 .md-toolbar button{background:#241f33;color:#d9d4ea;padding:5px 9px;font-size:11px;border-radius:7px}
 @media(max-width:900px){.note-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:650px){.note-grid{grid-template-columns:1fr}}
+
+/* v3.1.3 — فورم تصفية الملفات على الموبايل */
+@media(max-width:650px){
+ #f-filter{display:grid;grid-template-columns:1fr;gap:8px}
+ #f-filter input,#f-filter select,#f-filter button{width:100%;min-width:0}
+ #f-filter button{padding:11px}
+}
