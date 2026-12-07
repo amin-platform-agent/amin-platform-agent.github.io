@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.6.0";
+const APP_VERSION = "3.6.1";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -15,7 +15,7 @@ const ALL_TABLES=["projects","tasks","followups","ideas","activity_logs","subtas
 function emptyCache(){const o={};for(const t of ALL_TABLES)o[t]=[];o.settings=null;return o;}
 
 /* ---------- عرض التفاصيل بشكل بشري ---------- */
-const FIELD_AR={status:"الحالة",note:"ملاحظة",provider:"المزود",model:"الموديل",priority:"الأولوية",title:"العنوان",due_date:"تاريخ الاستحقاق",action:"العملية",entity_type:"النوع",completed_at:"تاريخ الإكمال",tags:"الوسوم",importance:"الأهمية",seconds:"الثواني",kind:"النوع",email:"البريد",agent:"الوكيل",steps:"الخطوات",score:"الدرجة",reason:"السبب",amount:"المبلغ",count:"العدد",table:"الجدول",file:"الملف"};
+const FIELD_AR={status:"الحالة",note:"ملاحظة",provider:"المزود",model:"الموديل",priority:"الأولوية",title:"العنوان",due_date:"تاريخ الاستحقاق",action:"العملية",entity_type:"النوع",completed_at:"تاريخ الإكمال",tags:"الوسوم",importance:"الأهمية",seconds:"الثواني",kind:"النوع",email:"البريد",agent:"الوكيل",steps:"الخطوات",score:"الدرجة",reason:"السبب",amount:"المبلغ",count:"العدد",table:"الجدول",file:"الملف",progress:"التقدم",target:"المستهدف",unit:"الوحدة",location:"المكان",starts_at:"وقت البداية",ends_at:"وقت النهاية",recurrence:"التكرار",all_day:"طوال اليوم",enabled:"مفعّل",slug:"المعرّف",role:"الدور",size_bytes:"الحجم",mime_type:"النوع",file_name:"اسم الملف",current_version:"الإصدار",object_path:"مسار التخزين",bucket:"المخزن"};
 const VALUE_AR={done:"تم",error:"فشل",partial:"جزئي",running:"جارٍ",open:"مفتوح",closed:"مغلق",review:"مراجعة",completed:"مكتملة",new:"جديدة",in_progress:"قيد التنفيذ",cancelled:"ملغاة",active:"نشط",paused:"متوقف",pending:"معلّق",security:"الأمان",tasks:"المهام",projects:"المشاريع",notes:"الملاحظات",events:"المواعيد",goals:"الأهداف",documents:"المستندات",agents:"الوكلاء",plugins:"الإضافات",ai_provider_keys:"مفاتيح الذكاء الاصطناعي"};
 function arVal(v){
  if(v===null||v===undefined||v==="")return "—";
