@@ -1,13 +1,15 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "2.4.2";
+const APP_VERSION = "2.5.0";
 const SESSION_KEY = "amin_session";
+const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
-const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"]];
+const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"],["users","المستخدمون"]];
 const STATUS_AR={active:"نشط",paused:"متوقف مؤقتًا",completed:"مكتمل",new:"جديدة",in_progress:"قيد التنفيذ",waiting:"بانتظار الرد",cancelled:"ملغاة",needs_response:"تحتاج ردًا",scheduled:"مجدولة",inbox:"واردة",review:"قيد الدراسة",converted:"تم تحويلها"};
 const PRIORITY_AR={critical:"حرجة",high:"عالية",medium:"متوسطة",low:"منخفضة"};
 const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
+let isOwner=false, authMode="login";
 let token=null, refreshToken=null, user=null, current="overview", cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]}, lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
 
 function authStore(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null")}catch{return null}}
@@ -65,23 +67,40 @@ async function login(){
  try{
   const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
   const d=await r.json();
-  if(!r.ok)throw Error(d.error_description||d.msg||d.message||"بيانات الدخول غير صحيحة");
+  if(!r.ok){
+   const code=String(d.error_code||"");
+   if(code==="user_banned"||/banned/i.test(String(d.msg||"")))throw Error("هذا الحساب معطّل من مالك النظام. راجع المالك لإعادة تفعيله.");
+   throw Error(d.error_description||d.msg||d.message||"بيانات الدخول غير صحيحة");
+  }
   saveSession(d);$("#password").value="";await enter();
  }catch(e){$("#auth-msg").textContent=e.message}
  finally{$("#login").disabled=false}
 }
 
 let signupMode=false;
-function setSignupMode(on){
- signupMode=on;
- $("#auth-title").textContent=on?"إنشاء حساب جديد":"تسجيل الدخول";
- $("#password2-wrap").classList.toggle("hidden",!on);
- $("#signup").classList.toggle("hidden",!on);
- $("#login").classList.toggle("hidden",on);
- $("#toggle-signup").textContent=on?"لديك حساب؟ تسجيل الدخول":"ليس لديك حساب؟ إنشاء حساب جديد";
- $("#password").setAttribute("autocomplete",on?"new-password":"current-password");
- $("#auth-msg").textContent="";
+function setAuthMode(mode){
+ authMode=mode;signupMode=mode==="signup";
+ const el=(id)=>document.getElementById(id);
+ const show=(id,on)=>{const n=el(id);if(n)n.classList.toggle("hidden",!on)};
+ const t=el("auth-title");
+ t.textContent=mode==="signup"?"إنشاء حساب جديد":mode==="forgot"?"استعادة كلمة السر":mode==="recovery"?"اختر كلمة سر جديدة":"تسجيل الدخول";
+ show("email-wrap",mode!=="recovery");
+ show("pw-wrap",mode!=="forgot");
+ show("password2-wrap",mode==="signup"||mode==="recovery");
+ show("login",mode==="login");
+ show("signup",mode==="signup");
+ show("send-reset",mode==="forgot");
+ show("save-password",mode==="recovery");
+ show("forgot",mode==="login");
+ show("toggle-signup",mode==="login"||mode==="signup");
+ show("back-login",mode!=="login");
+ el("toggle-signup").textContent=mode==="signup"?"لديك حساب؟ تسجيل الدخول":"ليس لديك حساب؟ إنشاء حساب جديد";
+ el("password").setAttribute("autocomplete",mode==="login"?"current-password":"new-password");
+ const msg=el("auth-msg");msg.className="message";msg.textContent="";
+ if(mode==="recovery")msg.textContent="اختر كلمة سر جديدة لحسابك، وبعدها هتدخل على طول.";
+ if(mode==="forgot")msg.textContent="اكتب بريدك الإلكتروني، وهنبعتلك رابط لإعادة تعيين كلمة السر.";
 }
+function setSignupMode(on){setAuthMode(on?"signup":"login")}
 async function signup(){
  const email=$("#email").value.trim(),password=$("#password").value,password2=$("#password2").value;
  if(!apiReady()){$("#auth-msg").textContent="لم يتم إعداد Supabase بعد. راجع README وأضف بيانات مشروعك.";return}
@@ -108,10 +127,101 @@ async function enter(){
  if(s.expires_at&&s.expires_at*1000<=Date.now()+60000){if(!(await refreshSession())){clearSession();return showLogin("انتهت الجلسة، سجّل الدخول من جديد")}}
  token=authStore().token;user=authStore().user;
  $("#auth").classList.add("hidden");$("#app").classList.remove("hidden");
+ await loadOwnerFlag();
  buildNav();await refresh();
 }
+/* ---------- v2.5.0: owner console and password recovery ---------- */
+async function adminCall(body){
+ if(!token&&!(await ensureSession()))throw Error("انتهت الجلسة، سجّل الدخول من جديد");
+ const r=await fetch(ADMIN_FN,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ let d={};try{d=await r.json()}catch{}
+ if(!r.ok)throw Error(d.error||"تعذر تنفيذ الطلب");
+ return d;
+}
+async function loadOwnerFlag(){
+ try{const d=await adminCall({action:"whoami"});isOwner=!!d.owner}catch{isOwner=false}
+}
+async function sendReset(){
+ const email=$("#email").value.trim(),msg=$("#auth-msg");
+ if(!email){msg.className="message";msg.textContent="اكتب بريدك الإلكتروني الأول.";return}
+ const btn=$("#send-reset");btn.disabled=true;msg.className="message";msg.textContent="جارٍ الإرسال…";
+ try{
+  const redirect=location.origin+"/";
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(redirect)}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({email})});
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.msg||d.error_description||d.message||"تعذر إرسال رابط الاستعادة")}
+  msg.className="message ok";
+  msg.textContent="لو البريد ده مسجل، هيوصلك رابط إعادة تعيين كلمة السر خلال دقيقة. راجع الوارد والسبام كمان.";
+ }catch(e){msg.className="message";msg.textContent=e.message}
+ finally{btn.disabled=false}
+}
+function recoveryFailed(msg){history.replaceState(null,"",location.pathname);setAuthMode("login");$("#auth-msg").className="message";$("#auth-msg").textContent=msg}
+async function handleRecoveryLink(){
+ const hash=location.hash&&location.hash.length>1?location.hash.slice(1):"";
+ const hp=new URLSearchParams(hash),qp=new URLSearchParams(location.search);
+ const type=hp.get("type")||qp.get("type")||"";
+ if(hp.get("access_token")&&(type==="recovery"||type==="invite"||type==="magiclink")){
+  saveSession({access_token:hp.get("access_token"),refresh_token:hp.get("refresh_token"),expires_at:Math.floor(Date.now()/1000)+Number(hp.get("expires_in")||3600),user:null});
+  history.replaceState(null,"",location.pathname);setAuthMode("recovery");return true;
+ }
+ if(qp.get("code")){
+  try{
+   const verifier=localStorage.getItem("amin_pkce")||"";
+   const r=await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:JSON.stringify({auth_code:qp.get("code"),code_verifier:verifier})});
+   const d=await r.json();
+   if(!r.ok)throw Error(d.msg||d.error_description||"الرابط غير صالح");
+   saveSession(d);history.replaceState(null,"",location.pathname);setAuthMode("recovery");return true;
+  }catch(e){recoveryFailed("الرابط انتهت صلاحيته أو اتفتح قبل كده. اطلب رابط جديد من «نسيت كلمة السر».");return true}
+ }
+ const tokenHash=qp.get("token_hash"),legacyToken=qp.get("token");
+ if((tokenHash||legacyToken)&&type==="recovery"){
+  try{
+   const q=tokenHash?`token_hash=${encodeURIComponent(tokenHash)}&type=recovery`:`token=${encodeURIComponent(legacyToken)}&type=recovery`;
+   const r=await fetch(`${SUPABASE_URL}/auth/v1/verify?${q}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,"Content-Type":"application/json"},body:"{}"});
+   const d=await r.json();
+   if(!r.ok)throw Error(d.msg||d.error_description||"الرابط غير صالح");
+   saveSession(d);history.replaceState(null,"",location.pathname);setAuthMode("recovery");return true;
+  }catch(e){recoveryFailed("الرابط انتهت صلاحيته. اطلب رابط جديد من «نسيت كلمة السر».");return true}
+ }
+ return false;
+}
+async function saveRecoveredPassword(){
+ const msg=$("#auth-msg"),p=$("#password").value,p2=$("#password2").value;
+ if(p.length<6){msg.className="message";msg.textContent="كلمة السر لازم 6 أحرف على الأقل.";return}
+ if(p!==p2){msg.className="message";msg.textContent="كلمتا السر غير متطابقتين.";return}
+ const btn=$("#save-password");btn.disabled=true;msg.className="message";msg.textContent="جارٍ الحفظ…";
+ try{
+  if(!token&&!(await ensureSession()))throw Error("انتهت صلاحية رابط الاستعادة، اطلب رابط جديد.");
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/user`,{method:"PUT",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({password:p})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.msg||d.error_description||d.message||"تعذر حفظ كلمة السر");
+  const cur=authStore()||{};saveSession({...cur,user:(d&&d.id)?d:cur.user});
+  $("#password").value="";$("#password2").value="";
+  msg.className="message ok";msg.textContent="تم تغيير كلمة السر. جارٍ الدخول…";
+  await enter();
+ }catch(e){msg.className="message";msg.textContent=e.message}
+ finally{btn.disabled=false}
+}
+function fmtDate(v){if(!v)return "—";try{return new Date(v).toLocaleDateString("ar-EG",{year:"numeric",month:"long",day:"numeric"})}catch{return String(v).slice(0,10)}}
+function renderUsers(c){
+ c.innerHTML=`<div class="section-head"><h2>حسابات النظام</h2><button id="users-refresh" type="button">تحديث</button></div><p class="muted">كل من أنشأ حسابًا في AMIN. التعطيل يمنع الدخول والوصول للبيانات فورًا، وإعادة التفعيل ترجّعه زي ما كان.</p><div id="users-list" class="panel">جارٍ التحميل…</div>`;
+ const rb=$("#users-refresh");if(rb)rb.onclick=()=>renderUsers(c);
+ adminCall({action:"list"}).then(d=>{
+  const rows=(d.users||[]).slice().sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+  const myEmail=String((user&&user.email)||"").toLowerCase();
+  const active=rows.filter(u=>!u.disabled).length;
+  const box=$("#users-list");if(!box)return;
+  box.innerHTML=`<div class="users-summary"><span class="pill">${rows.length} حساب</span><span class="pill ok-pill">${active} نشط</span><span class="pill off-pill">${rows.length-active} معطّل</span></div>
+   <div class="user-list">${rows.map(u=>{
+    const email=String(u.email||""),self=email.toLowerCase()===myEmail;
+    return `<article class="user-row ${u.disabled?"is-off":""}" data-search="${esc(email)}">
+     <div class="user-main"><b>${esc(email)}</b><small>سجّل ${esc(fmtDate(u.created_at))}${u.last_sign_in_at?" · آخر دخول "+esc(fmtDate(u.last_sign_in_at)):""}</small></div>
+     <div class="user-side"><span class="pill ${u.disabled?"off-pill":"ok-pill"}">${u.disabled?"معطّل":"نشط"}</span>${self?'<span class="pill">أنت</span>':`<button type="button" class="${u.disabled?"reactivate-btn":"deactivate-btn"}" data-user-act="${u.disabled?"enable":"disable"}" data-user-id="${esc(u.id)}" data-user-email="${esc(email)}">${u.disabled?"إعادة تفعيل":"تعطيل"}</button>`}</div>
+    </article>`}).join("")||empty("لا توجد حسابات بعد")}</div>`;
+ }).catch(e=>{const box=$("#users-list");if(box)box.innerHTML=`<div class="panel">تعذر تحميل الحسابات: ${esc(e.message)}</div>`});
+}
 function buildNav(){
- const html=pages.map(([id,n])=>`<button class="nav-btn ${id===current?"active":""}" data-page="${id}">${n}</button>`).join("");
+ const navPages=pages.filter(([id])=>id!=="users"||isOwner);
+ const html=navPages.map(([id,n])=>`<button class="nav-btn ${id===current?"active":""}" data-page="${id}">${n}</button>`).join("");
  $("#side-nav").innerHTML=html;
  $("#mobile-nav").innerHTML=html+`<button class="nav-btn" id="mobile-logout">خروج</button>`;
  const ml=$("#mobile-logout");if(ml)ml.onclick=()=>$("#logout").click();
@@ -229,6 +339,7 @@ function render(){
   c.innerHTML=`<div class="panel"><form id="new-idea" class="form-grid"><input name="title" placeholder="عنوان الفكرة" required><select name="status"><option value="inbox">واردة</option><option value="review">قيد الدراسة</option><option value="converted">تم تحويلها</option></select><textarea name="description" placeholder="تفاصيل الفكرة"></textarea><button>حفظ الفكرة</button></form></div>${recordTable(cache.ideas,"idea",["title","status","created_at"],true)}`;
   $("#new-idea").onsubmit=async e=>{e.preventDefault();try{await request("ideas","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة")}catch(x){toast(x.message)}};
  }
+ else if(current==="users"){ renderUsers(c) }
  else if(current==="activity"){
   c.innerHTML=`<div class="section-head"><h2>آخر العمليات المسجلة</h2></div>${simpleTable(cache.activity_logs,["action","entity_type","created_at"])}`;
  }
@@ -446,8 +557,18 @@ $("#refresh-data").onclick=()=>refresh();
 document.addEventListener("click",async e=>{
  const done=e.target.closest("[data-done]"), editTask=e.target.closest("[data-edit-task]"), delTask=e.target.closest("[data-delete-task]"),
   editProject=e.target.closest("[data-edit-project]"), delProject=e.target.closest("[data-delete-project]"),
-  editRecord=e.target.closest("[data-edit-record]"), delRecord=e.target.closest("[data-delete-record]"), convert=e.target.closest("[data-convert]");
+  editRecord=e.target.closest("[data-edit-record]"), delRecord=e.target.closest("[data-delete-record]"), convert=e.target.closest("[data-convert]"),
+  userAct=e.target.closest("[data-user-act]");
  try{
+  if(userAct){
+   const id=userAct.dataset.userId,mail=userAct.dataset.userEmail,act=userAct.dataset.userAct;
+   const q=act==="disable"?`تعطيل حساب ${mail}؟ مش هيقدر يدخل ولا يوصل لبياناته لحد ما ترجّعه.`:`إعادة تفعيل ${mail}؟`;
+   if(!confirm(q))return;
+   userAct.disabled=true;
+   try{await adminCall({action:act,user_id:id});toast(act==="disable"?"تم تعطيل الحساب":"تمت إعادة التفعيل");renderUsers($("#content"))}
+   catch(x){toast(x.message);userAct.disabled=false}
+   return;
+  }
   if(done){
    const t=cache.tasks.find(x=>String(x.id)===done.dataset.done);
    await request(`tasks?id=eq.${encodeURIComponent(done.dataset.done)}`,"PATCH",{status:"completed",updated_at:new Date().toISOString()});
@@ -491,11 +612,15 @@ document.addEventListener("click",async e=>{
 });
 
 $("#login").onclick=login;
+$("#forgot").onclick=()=>setAuthMode("forgot");
+$("#send-reset").onclick=sendReset;
+$("#save-password").onclick=saveRecoveredPassword;
+$("#back-login").onclick=()=>setAuthMode("login");
 $("#password").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
 $("#logout").onclick=async()=>{
  try{await fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`}})}catch{}
- clearSession();cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]};
- $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");$("#auth-msg").textContent="";
+ clearSession();isOwner=false;current="overview";cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]};
+ $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");setAuthMode("login");
 };
 window.addEventListener("online",()=>{offline(false);refresh()});
 window.addEventListener("offline",()=>{offline(true);$("#sync-status").textContent="غير متصل — لا تُعرض بيانات قديمة على أنها محدثة"});
@@ -512,4 +637,4 @@ if("serviceWorker"in navigator){
   navigator.serviceWorker.register("/sw.js").then(reg=>{if(reg.update)reg.update()}).catch(console.error);
  });
 }
-if(authStore())enter();
+(async()=>{ if(await handleRecoveryLink())return; if(authStore())enter(); })();

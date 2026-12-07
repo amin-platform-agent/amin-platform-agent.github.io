@@ -81,3 +81,23 @@ body.sheet-open{overflow:hidden}
  .table-wrap td .toolbar{margin:0;flex-wrap:wrap!important}
  .table-wrap td .toolbar button{padding:9px 12px;font-size:12px}
 }
+
+/* ---------- v2.5.0: owner console ---------- */
+.users-summary{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.pill.ok-pill{background:#173a2c;color:#7ff0bd}
+.pill.off-pill{background:#3b1a20;color:#ff9ba5}
+.user-list{display:grid;gap:10px}
+.user-row{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 14px;border:1px solid var(--line);border-radius:14px;background:#101019}
+.user-row.is-off{border-color:#4a2029;background:#1a1114}
+.user-main{display:grid;gap:4px;min-width:0}
+.user-main b{font-size:13px;overflow-wrap:anywhere;direction:ltr;text-align:start}
+.user-main small{font-size:11px;color:var(--muted)}
+.user-side{display:flex;gap:8px;align-items:center;flex:0 0 auto}
+.user-side button{padding:9px 12px;font-size:11px;white-space:nowrap}
+.deactivate-btn{background:#51242d;color:#ffd7dc}
+.reactivate-btn{background:#173a2c;color:#7ff0bd}
+@media(max-width:650px){
+ .user-row{flex-wrap:wrap;align-items:flex-start}
+ .user-side{width:100%;justify-content:space-between}
+ .user-side button{flex:1}
+}
