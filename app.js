@@ -93,7 +93,7 @@ function setAuthMode(mode){
  show("save-password",mode==="recovery");
  show("forgot",mode==="login");
  show("toggle-signup",mode==="login"||mode==="signup");
- show("back-login",mode!=="login");
+ show("back-login",mode==="forgot"||mode==="recovery");
  el("toggle-signup").textContent=mode==="signup"?"لديك حساب؟ تسجيل الدخول":"ليس لديك حساب؟ إنشاء حساب جديد";
  el("password").setAttribute("autocomplete",mode==="login"?"current-password":"new-password");
  const msg=el("auth-msg");msg.className="message";msg.textContent="";
