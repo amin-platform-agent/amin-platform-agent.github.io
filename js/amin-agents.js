@@ -78,7 +78,13 @@ async function orchestrate(goal){
 }
 
 /* ---------- الواجهة ---------- */
+async function sweepStaleRuns(){
+ const stale=(cache.agent_runs||[]).filter(r=>r.status==="running" && (Date.now()-new Date(r.created_at).getTime())>10*60*1000);
+ for(const r of stale){ try{ await request_(`agent_runs?id=eq.${r.id}`,"PATCH",{status:"error",output:"توقف التشغيل (الصفحة اتقفلت قبل ما يخلص)"}) }catch(_){} }
+ return stale.length;
+}
 function renderAgents(c){
+ sweepStaleRuns().then(n=>{ if(n) refresh().then(()=>renderAgents(c)) });
  const list=cache.agents||[];
  const hist=runs();
  c.innerHTML=`<div class="section-head"><h2>الوكلاء</h2><div class="toolbar"><button id="ag-seed">تهيئة الوكلاء الأربعة</button><button class="ghost-btn tiny" id="ag-refresh">↻</button></div></div>
