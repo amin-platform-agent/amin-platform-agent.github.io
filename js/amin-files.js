@@ -28,6 +28,7 @@ function storagePath(att,name){
  const clean=String(name||"file").replace(/[^\w.\-\u0600-\u06FF]+/g,"_").slice(-80);
  return `${user.id}/${att||crypto.randomUUID()}/${Date.now()}-${clean}`;
 }
+function updAtt(id,patch){return request(`attachments?id=eq.${id}`,"PATCH",patch)}
 function docOf(attId){return cache.documents.find(d=>d.attachment_id===attId)}
 function versionsOf(attId){return (cache.attachment_versions||[]).filter(v=>v.attachment_id===attId).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))}
 
@@ -87,9 +88,9 @@ async function addVersion(attId,file){
   const a=cache.attachments.find(x=>x.id===attId);if(!a)return;
   const path=storagePath(attId,file.name);
   await uploadFile(file,path);
-  const next=Number(a.current_version||1)+1;
+  const next=Math.max(Number(a.current_version||1),...versionsOf(attId).map(v=>Number(v.version)||0))+1;
   await insertRow("attachment_versions",{owner_id:user.id,attachment_id:attId,version:next,object_path:path,size_bytes:file.size});
-  await patchRow("attachments",attId,{object_path:path,file_name:file.name,mime_type:file.type||a.mime_type,size_bytes:file.size,current_version:next});
+  await updAtt(attId,{object_path:path,file_name:file.name,mime_type:file.type||a.mime_type,size_bytes:file.size,current_version:next});
   await refresh();toast(`تم رفع الإصدار v${next}`);render();
  }catch(x){toast(x.message)}
 }
@@ -102,7 +103,7 @@ async function openPreview(attId){
  $("#sheet-close").onclick=()=>$("#sheet").classList.add("hidden");
  const vers=versionsOf(attId);
  $("#pv-vers").innerHTML=vers.length?vers.map(v=>`<li>v${esc(v.version)} · ${humanSize(v.size_bytes)} · ${esc(relTime(v.created_at))}</li>`).join(""):`<li class="muted">v${esc(a.current_version||1)} — النسخة الحالية فقط.</li>`;
- $("#pv-tags").onsubmit=async e=>{e.preventDefault();const t=new FormData(e.target).get("tags");await patchRow("attachments",attId,{tags:String(t||"").split(",").map(s=>s.trim()).filter(Boolean)});await refresh();toast("تم حفظ الوسوم")};
+ $("#pv-tags").onsubmit=async e=>{e.preventDefault();const t=new FormData(e.target).get("tags");await updAtt(attId,{tags:String(t||"").split(",").map(s=>s.trim()).filter(Boolean)});await refresh();toast("تم حفظ الوسوم")};
  const box=$("#pv-box");
  try{
   const url=await signedUrl(a.object_path);
@@ -143,7 +144,7 @@ async function analyze(attId){
   }
   const payload={owner_id:user.id,attachment_id:attId,title:a.file_name,extracted_text:text||null,summary:summary||null,tags:tags,importance:(typeof imp!=="undefined"?imp:(doc?doc.importance:3)),project_id:a.project_id||null};
   if(doc)await patchRow("documents",doc.id,payload);else await insertRow("documents",payload);
-  await patchRow("attachments",attId,{tags});
+  await updAtt(attId,{tags});
   await refresh();
   box.innerHTML=`<h4>${esc(a.file_name)}</h4><p>${esc(summary||"لا ملخص")}</p><p>${tags.map(t=>badge(t)).join(" ")}</p>${note?`<p class="muted small-note">${esc(note)}</p>`:""}`;
   toast("تم حفظ التحليل في المستندات");
