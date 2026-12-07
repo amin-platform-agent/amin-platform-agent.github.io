@@ -32,6 +32,20 @@ Notes / not verified
 - "حفظ كقالب من مشروع" form not clicked through in automation; the quick-template and use-template paths were.
 - Data refresh now loads all tables in parallel (was 20 sequential requests, ~5s; now ~1 round trip).
 
+
+## المحور الثالث — إدارة الوقت والإنتاجية
+| # | Item | State | How tested |
+|---|------|-------|-----------|
+| 11 | مخطط يومي ذكي | Done: scores open tasks (overdue > due today > priority > in-progress), packs blocks from day_start to day_end using estimate_minutes (default 45), skips real calendar events, "ابدأ تركيز" jumps to the pomodoro with the task selected; day hours editable | Live: 6 blocks scheduled 09:00→…, first block «تحليل» 09:00–09:45 |
+| 12 | Pomodoro مرتبط بالمشاريع والمهام | Done: work/break lengths saved in user_settings, countdown, task selector, each session written to `time_entries` with task + project | Live: start → finish wrote a session (1 min) and it appeared in the sessions table |
+| 13 | الوقت المستغرق مقابل المتوقع | Done: per-task logged vs estimate, variance and %, totals from all entries | Live: totals read 1 min logged / 1 session after the pomodoro |
+| 14 | تنبيهات ذكية قابلة للتخصيص | Done: alerts for overdue, due today, follow-ups due, events within 2 hours; per-type on/off saved in `alert_prefs`; each alert links to its page | Live: panel showed 1 alert + the customize control |
+| 15 | تحليل الإنتاجية | Done: 14-day completed-per-day and logged-minutes charts (inline SVG-free bars), weekly/30-day/rate stats, monthly summary | Live: 28 bars (2×14), stats rendered |
+
+Notes
+- Pomodoro auto-complete at 00:00 (the interval path that switches to break and logs automatically) is implemented but only the manual finish path was exercised in automation.
+- Time totals include untasked sessions after the fix; per-task rows only list tasks with a time or an estimate.
+
 ## Blocked / needs the user
 - **His saved OpenAI key is rejected by OpenAI**: `Incorrect API key provided: sk-77ba3…5b2c`. Every AI call fails with that. He must paste a valid key again in إعدادات AI (the app never shows keys, and the key never reaches the browser). Alternative free route: a Gemini API key (Google AI Studio free tier) or an OpenRouter free model key — both are supported by the same screen.
 - Nothing else is blocked; the rest of the roadmap uses only free/no-account routes.
