@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.6.8";
+const APP_VERSION = "3.6.9";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -707,9 +707,11 @@ async function patchRow(table,id,patch,rev){
 async function deleteRow(table,id){return request(`${table}?id=eq.${encodeURIComponent(id)}`,"DELETE")}
 async function apiCall(fn,body){
  if(!token&&!(await ensureSession()))throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
- const r=await fetch(`${SUPABASE_URL}/functions/v1/${fn}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+ let r;
+ try{r=await fetch(`${SUPABASE_URL}/functions/v1/${fn}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body||{})})}
+ catch(e){throw new Error("تعذر الاتصال بالخدمة، جرب تاني")}
  let d={};try{d=await r.json()}catch(e){}
- if(!r.ok)throw new Error(d.error||`تعذر تنفيذ الطلب (${r.status})`);
+ if(!r.ok)throw new Error(d.error||"تعذر الاتصال بالخدمة، جرب تاني");
  return d;
 }
 async function aiCall(body){return apiCall("amin-ai",body)}
