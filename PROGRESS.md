@@ -49,3 +49,15 @@ Notes
 ## Blocked / needs the user
 - **His saved OpenAI key is rejected by OpenAI**: `Incorrect API key provided: sk-77ba3…5b2c`. Every AI call fails with that. He must paste a valid key again in إعدادات AI (the app never shows keys, and the key never reaches the browser). Alternative free route: a Gemini API key (Google AI Studio free tier) or an OpenRouter free model key — both are supported by the same screen.
 - Nothing else is blocked; the rest of the roadmap uses only free/no-account routes.
+
+## المحور الرابع — المعرفة والبحث (البنود 16-20) — v3.0.1
+| # | البند | الحالة | إزاي اتاختبر |
+|---|---|---|---|
+| 16 | مركز المعرفة | ✅ | صفحة «مركز المعرفة» بتفتح، تابات (الملاحظات/المستندات/أحدث ما عُدّل) بتشتغل، العدّاد بيقرأ من القاعدة |
+| 17 | بحث شامل | ✅ | كتبت «إطلاق» في «البحث» ورجع نتيجتين من الملاحظات فعليًا من القاعدة |
+| 18 | ملاحظات غنية (Markdown) | ✅ | أنشأت ملاحظة بعنوان + Markdown (عناوين/قائمة/جدول/bold) + وسوم + مشروع؛ ظهرت في الشبكة بالمحتوى والوسوم |
+| 19 | ربط الملاحظات | ✅ | ربطت الملاحظة بمشروع من قائمة الربط، والرابط ظهر بعد الحفظ («مشروع: مشروع من قالب») |
+| 20 | بحث دلالي | ⚠️ جزئي | الواجهة والفهرسة والـ RPC جاهزين، لكن توليد التضمين محتاج مفتاح OpenAI شغال — عدد المقاطع المفهرسة حاليًا 0 ومفيش رد نموذج |
+
+إصلاحات في نفس المحور: `note_links` اتضافت لجداول الكاش (كانت الصفحة بتقع قبل كده)، وعدّاد التضمينات بقى بيقرأ من القاعدة بدل كاش غير موجود.
+ملاحظات تنظيف: فيه ملاحظتين متكررتين «خطة إطلاق المنتج» من تجربة فاشلة — لازم تتحذف قبل التسليم النهائي.
