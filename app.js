@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "2.5.0";
+const APP_VERSION = "3.0.0";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -9,8 +9,13 @@ const pages=[["overview","نظرة عامة"],["tasks","المهام"],["project
 const STATUS_AR={active:"نشط",paused:"متوقف مؤقتًا",completed:"مكتمل",new:"جديدة",in_progress:"قيد التنفيذ",waiting:"بانتظار الرد",cancelled:"ملغاة",needs_response:"تحتاج ردًا",scheduled:"مجدولة",inbox:"واردة",review:"قيد الدراسة",converted:"تم تحويلها"};
 const PRIORITY_AR={critical:"حرجة",high:"عالية",medium:"متوسطة",low:"منخفضة"};
 const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
+/* ---------- v3.0.0 module registry ---------- */
+window.AMIN={pages:{},plugins:[],hooks:{},ai:null};
+const ALL_TABLES=["projects","tasks","followups","ideas","activity_logs","subtasks","reminders","notes","documents","attachments","events","time_entries","goals","decisions","memory_entries","agents","project_templates","task_dependencies","plugins","agent_runs"];
+function emptyCache(){const o={};for(const t of ALL_TABLES)o[t]=[];o.settings=null;return o;}
+function regPage(id,title,fn){AMIN.pages[id]={title,render:fn};if(!pages.some(p=>p[0]===id))pages.push([id,title]);}
 let isOwner=false, authMode="login";
-let token=null, refreshToken=null, user=null, current="overview", cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]}, lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
+let token=null, refreshToken=null, user=null, current="overview", cache=emptyCache(), lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
 
 function authStore(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null")}catch{return null}}
 function saveSession(d){const s={token:d.access_token,refresh_token:d.refresh_token||refreshToken,expires_at:d.expires_at,user:d.user||user};sessionStorage.setItem(SESSION_KEY,JSON.stringify(s));token=s.token;refreshToken=s.refresh_token;user=s.user}
@@ -230,7 +235,9 @@ function buildNav(){
 async function refresh(){
  if(!navigator.onLine){offline(true);render();return}
  try{
-  for(const t of ["projects","tasks","followups","ideas","activity_logs"]){cache[t]=await request(`${t}?select=*&order=created_at.desc`)}
+  for(const t of ALL_TABLES){const lim=t==="agent_runs"?200:1000;try{cache[t]=await request(`${t}?select=*&order=created_at.desc&limit=${lim}`)}catch(e){cache[t]=cache[t]||[]}}
+  try{cache.settings=(await request("user_settings?select=*&limit=1"))[0]||null}catch(e){cache.settings=null}
+  if(AMIN.hooks.afterLoad)await AMIN.hooks.afterLoad();
   lastSync=new Date();
   $("#sync-status").textContent="متصل — البيانات محدثة";
   $("#sync-time").textContent="آخر مزامنة: "+lastSync.toLocaleString("ar-EG");
@@ -310,6 +317,8 @@ function render(){
  const title=pages.find(x=>x[0]===current)?.[1]||"AMIN";
  $("#page-title").textContent=title;
  const c=$("#content");
+ const custom=AMIN.pages[current];
+ if(custom){try{custom.render(c)}catch(e){c.innerHTML=`<div class="panel">تعذر عرض الصفحة: ${esc(e.message)}</div>`}return}
  if(current==="overview"){
   const open=cache.tasks.filter(x=>x.status!=="completed"&&x.status!=="cancelled");
   const late=open.filter(x=>x.due_date&&new Date(x.due_date)<new Date(new Date().toDateString()));
@@ -619,7 +628,7 @@ $("#back-login").onclick=()=>setAuthMode("login");
 $("#password").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
 $("#logout").onclick=async()=>{
  try{await fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`}})}catch{}
- clearSession();isOwner=false;current="overview";cache={projects:[],tasks:[],followups:[],ideas:[],activity_logs:[]};
+ clearSession();isOwner=false;current="overview";cache=emptyCache();
  $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");setAuthMode("login");
 };
 window.addEventListener("online",()=>{offline(false);refresh()});
@@ -638,3 +647,81 @@ if("serviceWorker"in navigator){
  });
 }
 (async()=>{ if(await handleRecoveryLink())return; if(authStore())enter(); })();
+
+/* ---------- v3.0.0 core helpers shared by modules ---------- */
+function nowISO(){return new Date().toISOString()}
+function ymdOf(d){const x=d instanceof Date?d:new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`}
+function todayYMD(){return ymdOf(new Date())}
+function daysUntil(dateStr){if(!dateStr)return null;const d=new Date(String(dateStr).slice(0,10)+"T00:00:00");const t=new Date();t.setHours(0,0,0,0);return Math.round((d-t)/86400000)}
+function fmtShort(v){if(!v)return "—";const d=new Date(v);if(isNaN(d))return String(v).slice(0,10);return d.toLocaleDateString("ar-EG",{day:"numeric",month:"short"})}
+function fmtDateTime(v){if(!v)return "—";const d=new Date(v);if(isNaN(d))return String(v);return d.toLocaleString("ar-EG",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}
+function fmtTime(v){if(!v)return "—";const d=new Date(v);if(isNaN(d))return "—";return d.toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"})}
+function relTime(v){if(!v)return "—";const s=Math.round((Date.now()-new Date(v))/1000);if(s<60)return "الآن";if(s<3600)return `قبل ${Math.round(s/60)} دقيقة`;if(s<86400)return `قبل ${Math.round(s/3600)} ساعة`;return `قبل ${Math.round(s/86400)} يوم`}
+function clamp(n,a,b){return Math.max(a,Math.min(b,n))}
+function pct(n,d){return d?Math.round((n/d)*100):0}
+function uid(){return (crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2))}
+async function insertRow(table,row){const r=await request(table,"POST",row);return Array.isArray(r)?r[0]:r}
+async function patchRow(table,id,patch,rev){
+ const q=rev?`${table}?id=eq.${encodeURIComponent(id)}&rev=eq.${rev}`:`${table}?id=eq.${encodeURIComponent(id)}`;
+ const rows=await request(q,"PATCH",{...patch,updated_at:nowISO()});
+ if(rev&&Array.isArray(rows)&&rows.length===0)return {conflict:true};
+ return {ok:true,row:Array.isArray(rows)?rows[0]:rows};
+}
+async function deleteRow(table,id){return request(`${table}?id=eq.${encodeURIComponent(id)}`,"DELETE")}
+async function apiCall(fn,body){
+ if(!token&&!(await ensureSession()))throw new Error("انتهت الجلسة، سجّل الدخول من جديد");
+ const r=await fetch(`${SUPABASE_URL}/functions/v1/${fn}`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+ let d={};try{d=await r.json()}catch(e){}
+ if(!r.ok)throw new Error(d.error||`تعذر تنفيذ الطلب (${r.status})`);
+ return d;
+}
+async function aiCall(body){return apiCall("amin-ai",body)}
+function aiJSON(text){
+ const s=String(text||"").trim().replace(/^```(?:json)?/i,"").replace(/```$/,"").trim();
+ try{return JSON.parse(s)}catch(e){}
+ const a=s.indexOf("{"),b=s.lastIndexOf("}");
+ if(a>=0&&b>a){try{return JSON.parse(s.slice(a,b+1))}catch(e){}}
+ return null;
+}
+function mdToHtml(md){
+ const esc2=t=>esc(t);
+ function inline(t){
+  return esc2(t).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>").replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g,'<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+ }
+ const lines=String(md||"").split(/\r?\n/);
+ let out=[],inList=false,inCode=false;
+ for(const line of lines){
+  if(/^```/.test(line.trim())){inCode=!inCode;out.push(inCode?"<pre class=\"md-code\">":"</pre>");continue}
+  if(inCode){out.push(esc2(line));continue}
+  if(/^\s*[-*]\s+/.test(line)){if(!inList){out.push("<ul>");inList=true}out.push(`<li>${inline(line.replace(/^\s*[-*]\s+/,""))}</li>`);continue}
+  if(inList){out.push("</ul>");inList=false}
+  const h=line.match(/^(#{1,4})\s+(.*)$/);
+  if(h){out.push(`<h${h[1].length+2}>${inline(h[2])}</h${h[1].length+2}>`);continue}
+  if(!line.trim()){out.push("");continue}
+  out.push(`<p>${inline(line)}</p>`);
+ }
+ if(inList)out.push("</ul>");
+ if(inCode)out.push("</pre>");
+ return out.join("\n");
+}
+async function saveSettings(patch){
+ const cur=cache.settings;
+ if(cur){await patchRow("user_settings",cur.id||cur.owner_id,patch);cache.settings={...cur,...patch};return cache.settings}
+ const row=await insertRow("user_settings",{owner_id:user.id,...patch});
+ cache.settings=row;return row;
+}
+async function apiAudit(action,table,record,details){
+ try{await request("rpc/api_audit","POST",{p_action:action,p_table:table||null,p_record:record||null,p_details:details||{}})}catch(e){console.warn("audit failed",e.message)}
+}
+function badge(text,cls){return `<span class="pill ${cls||""}">${esc(text)}</span>`}
+function progressBar(value,max){
+ const p=clamp(pct(value,max),0,100);
+ return `<div class="pbar"><span style="width:${p}%"></span></div><small class="muted">${p}%</small>`;
+}
+function tabBar(id,items,active){
+ return `<div class="tabs" id="${id}">${items.map(([k,t])=>`<button type="button" class="tab ${k===active?"active":""}" data-tab="${k}">${esc(t)}</button>`).join("")}</div>`;
+}
+function taskById(id){return cache.tasks.find(t=>String(t.id)===String(id))}
+function projectById(id){return cache.projects.find(p=>String(p.id)===String(id))}
+function openTasks(){return cache.tasks.filter(t=>t.status!=="completed"&&t.status!=="cancelled")}
+function isOverdue(t){return !!(t.due_date&&t.status!=="completed"&&t.status!=="cancelled"&&daysUntil(t.due_date)<0)}
