@@ -247,3 +247,11 @@ span.prio.prio-critical,span.prio.prio-high,span.prio.prio-medium,span.prio.prio
  .sheet-body{padding-bottom:60px}
  footer{padding-bottom:120px}
 }
+
+/* v3.6.2 — منع أي زحلقة أفقية على الموبايل */
+@media(max-width:650px){
+ html,body{max-width:100%;overflow-x:hidden}
+ .main{max-width:100%;min-width:0}
+ #pl-body .table-wrap,#sec-body .table-wrap,#rp-body .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+ .toolbar{min-width:0}
+}
