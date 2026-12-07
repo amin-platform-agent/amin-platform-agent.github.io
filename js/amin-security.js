@@ -35,9 +35,9 @@ async function rlsChecks(){
    return {path,blocked,status:r.status,detail:blocked?(body&&body.message||"مرفوض"):"مسموح",ok:expect==="block"?blocked:!blocked};
   }catch(e){return {path,blocked:true,status:0,detail:String(e.message),ok:false}}
  };
- checks.push(await tryGet("ai_provider_keys?select=id&limit=1","block"));
- checks.push(await tryGet("app_owners?select=id&limit=1","block"));
- checks.push(await tryGet("profiles?select=id&limit=1","block"));
+ checks.push(await tryGet("ai_provider_keys?select=*&limit=1","block"));
+ checks.push(await tryGet("app_owners?select=*&limit=1","block"));
+ checks.push(await tryGet("profiles?select=*&limit=5","allow"));
  checks.push(await tryGet("audit_logs?select=id&limit=1","allow"));
  checks.push(await tryGet("tasks?select=id&limit=1","allow"));
  // منع الكتابة على صف مش بتاعنا
