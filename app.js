@@ -235,7 +235,7 @@ function buildNav(){
 async function refresh(){
  if(!navigator.onLine){offline(true);render();return}
  try{
-  for(const t of ALL_TABLES){const lim=t==="agent_runs"?200:1000;try{cache[t]=await request(`${t}?select=*&order=created_at.desc&limit=${lim}`)}catch(e){cache[t]=cache[t]||[]}}
+  await Promise.all(ALL_TABLES.map(async t=>{const lim=t==="agent_runs"?200:1000;try{cache[t]=await request(`${t}?select=*&order=created_at.desc&limit=${lim}`)}catch(e){cache[t]=cache[t]||[]}}));
   try{cache.settings=(await request("user_settings?select=*&limit=1"))[0]||null}catch(e){cache.settings=null}
   if(AMIN.hooks.afterLoad)await AMIN.hooks.afterLoad();
   lastSync=new Date();
