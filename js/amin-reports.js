@@ -24,7 +24,7 @@ function kpis(){
   avgDays:durations.length?(durations.reduce((a,b)=>a+b,0)/durations.length):0,
   hours:Math.round(secs/3600*10)/10,
   projects:projects.length,activeProjects:activeProjects.length,
-  followups:(cache.followups||[]).filter(f=>f.status!=="done").length,
+  followups:(cache.followups||[]).filter(f=>!["converted","cancelled","done"].includes(f.status)).length,
   decisions:(cache.decisions||[]).filter(d=>d.status==="open").length,
   goals:(cache.goals||[]).length
  };
