@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.5.1";
+const APP_VERSION = "3.5.2";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -11,7 +11,7 @@ const PRIORITY_AR={critical:"حرجة",high:"عالية",medium:"متوسطة",l
 const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
 /* ---------- v3.0.0 module registry ---------- */
 window.AMIN={pages:{},plugins:[],hooks:{},ai:null};
-const ALL_TABLES=["projects","tasks","followups","ideas","activity_logs","subtasks","reminders","notes","documents","attachments","events","time_entries","goals","decisions","memory_entries","agents","project_templates","task_dependencies","plugins","agent_runs","note_links","attachment_versions"];
+const ALL_TABLES=["projects","tasks","followups","ideas","activity_logs","subtasks","reminders","notes","documents","attachments","events","time_entries","goals","decisions","memory_entries","agents","project_templates","task_dependencies","plugins","agent_runs","note_links","attachment_versions","audit_logs"];
 function emptyCache(){const o={};for(const t of ALL_TABLES)o[t]=[];o.settings=null;return o;}
 function regPage(id,title,fn){AMIN.pages[id]={title,render:fn};if(!pages.some(p=>p[0]===id))pages.push([id,title]);}
 let isOwner=false, authMode="login";
