@@ -91,7 +91,7 @@ function renderAgents(c){
  if(A.tab==="agents"){
   body.innerHTML=list.length?`<div class="project-grid">${list.map(a=>`<article class="project-card">
     <h3>${esc(a.name)}</h3><p class="muted">${esc(a.role||"")}</p>
-    <div class="toolbar" style="margin:10px 0 0">${badge(a.enabled?"مفعّل":"موقوف",a.enabled?"ok-pill":"")}
+    <div class="toolbar" style="margin:10px 0 0">${badge(a.enabled?"مفعل":"موقوف",a.enabled?"ok-pill":"")}
       <button class="ghost-btn tiny" data-run="${esc(a.slug)}">تشغيل</button>
       <button class="ghost-btn tiny" data-toggle="${esc(a.id)}">${a.enabled?"إيقاف":"تفعيل"}</button></div>
    </article>`).join("")}</div>`:`<div class="empty">مفيش وكلاء بعد — اضغط «تهيئة الوكلاء الأربعة».</div>`;

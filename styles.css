@@ -240,3 +240,10 @@ span.prio.prio-critical,span.prio.prio-high,span.prio.prio-medium,span.prio.prio
  .cp-day b{min-width:22px}
  .cp-wcol{min-height:auto}
 }
+
+/* v3.5.0 — مساحة سفلية كافية فوق شريط التنقل على الموبايل */
+@media(max-width:650px){
+ .main{padding-bottom:170px}
+ .sheet-body{padding-bottom:60px}
+ footer{padding-bottom:120px}
+}
