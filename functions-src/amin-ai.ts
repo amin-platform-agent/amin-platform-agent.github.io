@@ -29,17 +29,26 @@ async function decrypt(row: any) {
 function messagesOf(body: any) {
   const list: { role: string; content: string }[] = [];
   list.push({ role: "system", content: String(body.system || SYSTEM) });
-  if (body.context) list.push({ role: "system", content: "بيانات AMIN الحالية (JSON): " + JSON.stringify(body.context).slice(0, 12000) });
+  if (body.context) list.push({ role: "system", content: "بيانات AMIN الحالية (JSON): " + JSON.stringify(body.context).slice(0, 5000) });
   if (Array.isArray(body.history)) for (const m of body.history.slice(-10)) list.push({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "").slice(0, 4000) });
   const message = String(body.message || "").trim();
   if (message) list.push({ role: "user", content: message.slice(0, 12000) });
   return list;
 }
-const NOT_CHAT = ["tts","image","imagen","embedding","embed","aqa","audio","live","vision","customtools","learnlm"];
+const NOT_CHAT = ["tts","image","imagen","embedding","embed","aqa","audio","live","vision","customtools","learnlm","lyria","gemma","nano-banana","antigravity","deep-research","robotics","transcribe","computer-use","veo","chirp"];
 function rankChat(models: any[]) {
   const chat = (models || []).filter((m: any) => { const id = String(m.id || "").toLowerCase(); return id && !NOT_CHAT.some((x: string) => id.includes(x)); });
-  const pref = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"];
-  const score = (id: string) => { const k = pref.indexOf(id); if (k >= 0) return k; const s = id.toLowerCase(); if (s.includes("flash")) return 10; if (s.includes("pro")) return 20; return 30; };
+  const score = (id: string) => {
+    const s = id.toLowerCase();
+    const ver = s.match(/gemini-(\d+(?:\.\d+)?)-/);
+    const v = ver ? parseFloat(ver[1]) : 0;
+    if (s.includes("flash") && s.includes("lite")) return 3 - v / 100;
+    if (s === "gemini-flash-latest") return 4;
+    if (s.match(/gemini-\d+(\.\d+)?-flash/)) return 10 - v + (s.includes("lite") ? 0.5 : 0);
+    if (s.includes("flash")) return 12;
+    if (s.includes("pro")) return 20;
+    return 30;
+  };
   return chat.slice().sort((a: any, b: any) => score(String(a.id)) - score(String(b.id)));
 }
 
@@ -64,25 +73,34 @@ async function listModels(provider: string, apiKey: string, baseUrl: string, fet
 
 async function geminiChat(model: string, apiKey: string, payload: any, fetchImpl: any = fetch, sleepImpl: any = (ms: number) => new Promise(r => setTimeout(r, ms))) {
   const candidates: string[] = [model].filter(Boolean);
-  try { const listed = await listModels("gemini", apiKey, "", fetchImpl); for (const mm of (listed.models || [])) { const id = String(mm.id); if (!candidates.includes(id)) candidates.push(id); } } catch (_) {}
+  const listedSet: string[] = [];
+  try { const listed = await listModels("gemini", apiKey, "", fetchImpl); for (const mm of (listed.models || [])) { const id = String(mm.id); listedSet.push(id); if (!candidates.includes(id)) candidates.push(id); } } catch (_) {}
   const plan = candidates.slice(0, 2);
   const started = Date.now();
-  const BUDGET_MS = 6000;
+  const BUDGET_MS = 14000;
   const RETRY_STATUS = [429, 500, 502, 503, 504];
   let lastErr: any = { status: 400, msg: "الموديل غير متاح" };
   let busy = false;
-  for (let idx = 0; idx < plan.length; idx++) {
+  let timedOut = false;
+  outer: for (let idx = 0; idx < plan.length; idx++) {
     const m = plan[idx];
     let modelIssue = false;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const maxAttempts = listedSet.includes(m) ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (Date.now() - started > BUDGET_MS) { busy = true; break; }
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       let r: any;
+      const ctl: any = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const perAttempt = listedSet.includes(m) ? Math.max(2500, Math.min(9000, BUDGET_MS - (Date.now() - started) - 2000)) : 1200;
+      const timer: any = ctl ? setTimeout(() => { try { ctl.abort(); } catch (_) {} }, perAttempt) : null;
       try {
-        r = await fetchImpl(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        r = await fetchImpl(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), ...(ctl ? { signal: ctl.signal } : {}) });
       } catch (e) {
+        if (timer) clearTimeout(timer);
+        if ((e as Error).name === "AbortError") { timedOut = true; lastErr = { status: 0, msg: "timeout" }; continue outer; }
         return { ok: false, busy: false, status: 0, error: "تعذر الاتصال بمزود الذكاء الاصطناعي، جرب تاني", tried: plan };
       }
+      if (timer) clearTimeout(timer);
       const out = await r.json();
       if (r.ok) {
         const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
@@ -100,11 +118,15 @@ async function geminiChat(model: string, apiKey: string, payload: any, fetchImpl
     }
     if (busy) continue;
     if (!modelIssue) break;
-    const _ml = String(lastErr.msg).toLowerCase();
-    const _modelIssue = lastErr.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|multiturn|not enabled|not allowed/.test(_ml);
-    if (!_modelIssue) break;
+    const msg = String(lastErr.msg);
+    const _ml = msg.toLowerCase();
+    const _modelIssue = lastErr.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|no longer|deprecated|retired|multiturn|not enabled|not allowed/.test(_ml);
+    const rec = msg.match(/use models\/([a-z0-9.\-]+)/i);
+    if (rec && rec[1] && !plan.includes(rec[1]) && plan.length < 3) plan.splice(idx + 1, 0, rec[1]);
+    if (!_modelIssue && !rec) break;
   }
   if (busy) return { ok: false, busy: true, status: lastErr.status, error: "جوجل مشغولة دلوقتي، جرب بعد لحظات", tried: plan };
+  if (timedOut) return { ok: false, busy: false, status: 504, error: "المزود بطيء في الرد، جرب تاني", tried: plan };
   return { ok: false, busy: false, status: lastErr.status, error: lastErr.msg, tried: plan };
 }
 async function chat(pick: any, apiKey: string, body: any) {
@@ -173,7 +195,7 @@ Deno.serve(async req => {
       const bad = order.filter((id: string) => /tts|image|imagen|embed|live|vision|learnlm|aqa|audio/.test(id));
       const callsA: string[] = [];
       const gA: any = await geminiChat("gemini-2.5-flash-preview-tts", "k", { contents: [] }, mkFetch((m: string) => { callsA.push(m); return callsA.length < 2 ? errBody(404, "models/" + m + " is not found for API version v1beta") : okBody("pong"); }), noSleep);
-      const fallbackPass = gA.ok === true && gA.model === "gemini-2.5-flash" && gA.answer === "pong" && callsA.length === 2;
+      const fallbackPass = gA.ok === true && gA.model === order[0] && gA.answer === "pong" && callsA.length === 2;
       const callsB: string[] = [];
       const gB: any = await geminiChat("gemini-2.5-flash", "k", { contents: [] }, mkFetch((m: string) => { callsB.push(m); return callsB.length < 2 ? errBody(503, "This model is currently experiencing high demand.") : okBody("ok2"); }), noSleep);
       const retryPass = gB.ok === true && gB.answer === "ok2" && callsB.length === 2 && callsB.every((c: string) => c === "gemini-2.5-flash");
@@ -183,9 +205,17 @@ Deno.serve(async req => {
       const netFetch = async (url: string) => { if (String(url).includes("/v1beta/models?key=")) return { ok: true, status: 200, json: async () => ({ models: RAW }) } as any; throw new Error("network down"); };
       const gD: any = await geminiChat("gemini-2.5-flash", "k", { contents: [] }, netFetch, noSleep);
       const netPass = gD.ok === false && gD.busy === false && String(gD.error).includes("تعذر الاتصال");
-      const pass = order[0] === "gemini-2.5-flash" && bad.length === 0 && fallbackPass && retryPass && busyPass && netPass;
+      const callsE: string[] = [];
+      const gE: any = await geminiChat("gemini-2.0-flash", "k", { contents: [] }, mkFetch((m: string) => {
+        callsE.push(m);
+        if (callsE.length === 1) return errBody(404, "models/" + m + " is not found for API version v1beta");
+        if (m !== "gemini-3.5-flash-lite") return errBody(400, "This model models/" + m + " is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features.");
+        return okBody("rec-ok");
+      }), noSleep);
+      const recPass = gE.ok === true && gE.model === "gemini-3.5-flash-lite" && gE.answer === "rec-ok" && callsE.includes("gemini-3.5-flash-lite");
+      const pass = bad.length === 0 && fallbackPass && retryPass && busyPass && netPass && recPass;
       if (body.checkOuter) throw new Error("اختبار الاستثناء العلوي");
-      return response({ pass, order, bad, fallbackPass, retryPass, busyPass, netPass, callsA, callsB, callsC: callsC.length, winnerA: gA.model, winnerB: gB.model, busyError: gC.error, netError: gD.error });
+      return response({ pass, order, bad, fallbackPass, retryPass, busyPass, netPass, recPass, callsA, callsB, callsC: callsC.length, callsE, winnerA: gA.model, winnerB: gB.model, winnerE: gE.model, busyError: gC.error, netError: gD.error });
     }
     const { data: keys, error } = await admin.from("ai_provider_keys").select("provider,encrypted_key,iv,base_url,model,is_active,updated_at").eq("owner_id", user.id).order("updated_at", { ascending: false });
     if (error) throw error;
@@ -205,6 +235,25 @@ Deno.serve(async req => {
       const apiKey = await decrypt(row);
       const res = await listModels(row.provider, apiKey, row.base_url || "");
       return response({ provider: row.provider, ...res }, res.ok ? 200 : (res.status || 400));
+    }
+    if (action === "probe") {
+      const row = keys.find((k: any) => k.provider === "gemini") || keys[0];
+      if (!row) return response({ error: "لا يوجد مزود محفوظ" }, 400);
+      const apiKey = await decrypt(row);
+      const m = String(body.model || row.model || "gemini-flash-latest");
+      const t0 = Date.now();
+      const ctl: any = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer: any = ctl ? setTimeout(() => { try { ctl.abort(); } catch (_) {} }, 6000) : null;
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "قل: تم" }] }] }), ...(ctl ? { signal: ctl.signal } : {}) });
+        const out = await r.json().catch(() => ({}));
+        if (timer) clearTimeout(timer);
+        const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("").slice(0, 60);
+        return response({ model: m, status: r.status, ms: Date.now() - t0, text, error: out.error?.message ? String(out.error.message).slice(0, 180) : null });
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        return response({ model: m, status: 0, ms: Date.now() - t0, aborted: (e as Error).name === "AbortError", error: String((e as Error).message).slice(0, 120) });
+      }
     }
     const pick = body.provider ? keys.find((k: any) => k.provider === body.provider) : (keys.find((k: any) => k.is_active) || keys[0]);
     if (!pick) return response({ error: "هذا المزود غير محفوظ في حسابك" }, 400);
