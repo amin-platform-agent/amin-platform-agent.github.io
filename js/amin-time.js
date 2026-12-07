@@ -35,7 +35,7 @@ function buildPlan(){
    const clash=busy.find(b=>day<b.end&&bEnd>b.start);
    if(clash){day=new Date(clash.end.getTime()+5*60000);continue}
    blocks.push({start:new Date(day),end:bEnd,task:t,dur});
-   busy.push({start:new Date(day),end:bEnd,title:t.title,kind:"task"});
+   busy.push({start:new Date(day),end:bEnd,title:t.title,kind:"task",task:t});
    day=new Date(bEnd.getTime()+10*60000);
    placed=true;
   }
@@ -168,8 +168,8 @@ function renderTime(c){
  const byTask={};
  for(const e of cache.time_entries){const k=e.task_id||"none";(byTask[k]=byTask[k]||[]).push(e)}
  const rows=cache.tasks.map(t=>({t,logged:(byTask[t.id]||[]).reduce((a,b)=>a+b.seconds,0)/60,est:t.estimate_minutes||null})).filter(r=>r.logged>0||r.est);
- const totalLogged=rows.reduce((a,r)=>a+r.logged,0);
- const totalEst=rows.reduce((a,r)=>a+(r.est||0),0);
+ const totalLogged=cache.time_entries.reduce((a,e)=>a+e.seconds,0)/60;
+ const totalEst=cache.tasks.reduce((a,t)=>a+(t.estimate_minutes||0),0);
  c.innerHTML=`<div class="section-head"><h2>تتبع الوقت</h2><button id="log-manual">+ تسجيل وقت يدوي</button></div>
   <div class="grid grid-4">
    <article class="stat"><span>وقت مسجّل</span><strong>${Math.round(totalLogged)} د</strong></article>
