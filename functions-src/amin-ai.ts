@@ -79,7 +79,7 @@ Deno.serve(async req => {
     const { user, admin } = await auth(req);
     const body = await req.json();
     const action = String(body.action || "chat");
-    const { data: keys, error } = await admin.from("ai_provider_keys").select("provider,encrypted_key,iv,base_url,model,is_active").eq("owner_id", user.id);
+    const { data: keys, error } = await admin.from("ai_provider_keys").select("provider,encrypted_key,iv,base_url,model,is_active,updated_at").eq("owner_id", user.id).order("updated_at", { ascending: false });
     if (error) throw error;
     if (!keys || !keys.length) return response({ error: "أضف مفتاح مزود ذكاء اصطناعي أولًا من إعدادات AI" }, 400);
     if (action === "providers") return response({ providers: keys.map((k: any) => ({ provider: k.provider, model: k.model, base_url: k.base_url, is_active: k.is_active })) });
@@ -91,6 +91,7 @@ Deno.serve(async req => {
       return response({ ok: true, provider: wanted });
     }
     const pick = body.provider ? keys.find((k: any) => k.provider === body.provider) : (keys.find((k: any) => k.is_active) || keys[0]);
+    if (!pick) return response({ error: "لا يوجد مزود مفعّل" }, 400);
     if (!pick) return response({ error: "هذا المزود غير محفوظ في حسابك" }, 400);
     const apiKey = await decrypt(pick);
     const started = Date.now();

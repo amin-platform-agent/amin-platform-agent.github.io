@@ -61,3 +61,10 @@ Notes
 
 إصلاحات في نفس المحور: `note_links` اتضافت لجداول الكاش (كانت الصفحة بتقع قبل كده)، وعدّاد التضمينات بقى بيقرأ من القاعدة بدل كاش غير موجود.
 ملاحظات تنظيف: فيه ملاحظتين متكررتين «خطة إطلاق المنتج» من تجربة فاشلة — لازم تتحذف قبل التسليم النهائي.
+
+## ملاحظات تشغيلية للمحور الخامس (21-25) — جاهزة قبل البدء
+- أعمدة `attachments`: id, owner_id, bucket, object_path, file_name, mime_type, size_bytes, created_at, current_version, tags[], importance, project_id.
+- أعمدة `documents`: id, owner_id, attachment_id, title, extracted_text, summary, tags[], importance, project_id, created_at, updated_at, rev.
+- `attachment_versions`: size_bytes, created_at + (id, attachment_id, version/object_path) — أتحقق منها عند الاستخدام.
+- مفيش أي كود رفع/تخزين في التطبيق حاليًا (bucket `amin-files` خاص + سياسات جاهزة من migration 1): الرفع عبر `POST ${SUPABASE_URL}/storage/v1/object/amin-files/<path>` مع Authorization: Bearer token، والمعاينة عبر `POST /storage/v1/object/sign/amin-files/<path>` (رابط موقّع).
+- حالة مفاتيح AI (22:26): صف openai فقط بمفتاح مرفوض؛ صف gemini اللي كان محفوظ 22:22:39 اتشال. دالة amin-ai اتعدلت تختار أحدث مفتاح مفعّل — محتاج تأكيد إن النشر تم.
