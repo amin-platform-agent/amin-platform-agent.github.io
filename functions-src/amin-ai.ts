@@ -35,13 +35,21 @@ function messagesOf(body: any) {
   if (message) list.push({ role: "user", content: message.slice(0, 12000) });
   return list;
 }
+const NOT_CHAT = ["tts","image","imagen","embedding","embed","aqa","audio","live","vision","customtools","learnlm"];
+function rankChat(models: any[]) {
+  const chat = (models || []).filter((m: any) => { const id = String(m.id || "").toLowerCase(); return id && !NOT_CHAT.some((x: string) => id.includes(x)); });
+  const pref = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"];
+  const score = (id: string) => { const k = pref.indexOf(id); if (k >= 0) return k; const s = id.toLowerCase(); if (s.includes("flash")) return 10; if (s.includes("pro")) return 20; return 30; };
+  return chat.slice().sort((a: any, b: any) => score(String(a.id)) - score(String(b.id)));
+}
+
 async function listModels(provider: string, apiKey: string, baseUrl: string) {
   try {
     if (provider === "gemini") {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
       const out = await r.json();
       if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
-      const models = (out.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name }));
+      const models = rankChat((out.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name })));
       return { ok: true, status: 200, models };
     }
     const base = provider === "custom" ? String(baseUrl || "").replace(/\/+$/, "") : BASE[provider];
@@ -49,7 +57,7 @@ async function listModels(provider: string, apiKey: string, baseUrl: string) {
     const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
     const out = await r.json();
     if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
-    const models = (out.data || out.models || []).map((m: any) => ({ id: m.id || m.name, name: m.name || m.id }));
+    const models = rankChat((out.data || out.models || []).map((m: any) => ({ id: m.id || m.name, name: m.name || m.id })));
     return { ok: true, status: 200, models };
   } catch (e) { return { ok: false, status: 0, error: (e as Error).message, models: [] as any[] } }
 }
@@ -65,9 +73,8 @@ async function chat(pick: any, apiKey: string, body: any) {
     const sys = msgs.filter(m => m.role === "system").map(m => m.content).join("\n\n");
     const contents = msgs.filter(m => m.role !== "system").map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
     const candidates: string[] = [model].filter(Boolean);
-    try { const listed = await listModels("gemini", apiKey, ""); for (const mm of (listed.models || [])) { const id = String(mm.id); if (id.includes("flash") && !candidates.includes(id)) candidates.push(id); } } catch (_) {}
-    if (!candidates.length) { try { const l2 = await listModels("gemini", apiKey, ""); for (const mm of (l2.models || [])) candidates.push(String(mm.id)); } catch (_) {} }
-    let lastErr = { status: 400, msg: "الموديل غير متاح" };
+    try { const listed = await listModels("gemini", apiKey, ""); for (const mm of (listed.models || [])) { const id = String(mm.id); if (!candidates.includes(id)) candidates.push(id); } } catch (_) {}
+    while (candidates.length > 6) candidates.pop();
     for (const m of candidates) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } }) });
@@ -78,7 +85,7 @@ async function chat(pick: any, apiKey: string, body: any) {
       }
       lastErr = { status: r.status, msg: out.error?.message || "رفض Gemini الطلب" };
       const _ml = String(lastErr.msg).toLowerCase();
-      const _modelIssue = r.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|unsupported model/.test(_ml);
+      const _modelIssue = r.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|multiturn|not enabled|not allowed/.test(_ml);
       if (!_modelIssue) break;
     }
     return response({ error: lastErr.msg + " (الموديل المطلوب: " + model + ")", provider: "gemini", tried: candidates.slice(0, 8) }, lastErr.status);

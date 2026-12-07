@@ -278,7 +278,7 @@ async function loadModels(prov){
   const d=await aiCall({action:"models",provider:prov||""});const list=Array.isArray(d.models)?d.models:[];
   sel.innerHTML='<option value="">الموديل (تلقائي — أول موديل مناسب)</option>'+list.map(m=>`<option value="${esc(m.id)}">${esc(m.name||m.id)} — ${esc(m.id)}</option>`).join("");
   if(cur&&list.some(m=>String(m.id)===cur))sel.value=cur;
-  else if(list.length){const f=list.find(m=>String(m.id).includes("flash"))||list[0];sel.value=f.id}
+  else if(list.length){sel.value=list[0].id}
   if(msg){msg.className=list.length?"muted":"message";msg.textContent=list.length?`تم تحميل ${list.length} موديل من ${providerLabel(d.provider)}`:"تعذر تحميل الموديلات: "+(d.error||"لا توجد موديلات متاحة")}
  }catch(x){
   sel.innerHTML='<option value="">الموديل (تلقائي)</option>';

@@ -1,5 +1,5 @@
-const CACHE="amin-shell-v3.6.5";
-const SHELL=["/","/index.html","/styles.css?v=3.6.5","/js/amin-agents.js?v=3.6.5","/js/amin-ai.js?v=3.6.5","/js/amin-calendar-pro.js?v=3.6.5","/js/amin-files.js?v=3.6.5","/js/amin-knowledge.js?v=3.6.5","/js/amin-platform.js?v=3.6.5","/js/amin-reports.js?v=3.6.5","/js/amin-security.js?v=3.6.5","/js/amin-tasks.js?v=3.6.5","/js/amin-time.js?v=3.6.5","/app.js?v=3.6.5","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
+const CACHE="amin-shell-v3.6.6";
+const SHELL=["/","/index.html","/styles.css?v=3.6.6","/js/amin-agents.js?v=3.6.6","/js/amin-ai.js?v=3.6.6","/js/amin-calendar-pro.js?v=3.6.6","/js/amin-files.js?v=3.6.6","/js/amin-knowledge.js?v=3.6.6","/js/amin-platform.js?v=3.6.6","/js/amin-reports.js?v=3.6.6","/js/amin-security.js?v=3.6.6","/js/amin-tasks.js?v=3.6.6","/js/amin-time.js?v=3.6.6","/app.js?v=3.6.6","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  const keys=await caches.keys();
