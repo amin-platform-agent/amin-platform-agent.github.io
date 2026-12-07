@@ -35,6 +35,25 @@ function messagesOf(body: any) {
   if (message) list.push({ role: "user", content: message.slice(0, 12000) });
   return list;
 }
+async function listModels(provider: string, apiKey: string, baseUrl: string) {
+  try {
+    if (provider === "gemini") {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      const out = await r.json();
+      if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
+      const models = (out.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => ({ id: String(m.name || "").replace(/^models\//, ""), name: m.displayName || m.name }));
+      return { ok: true, status: 200, models };
+    }
+    const base = provider === "custom" ? String(baseUrl || "").replace(/\/+$/, "") : BASE[provider];
+    if (!base) return { ok: false, status: 400, error: "أضف رابط الخدمة", models: [] as any[] };
+    const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
+    const out = await r.json();
+    if (!r.ok) return { ok: false, status: r.status, error: out.error?.message || "تعذر قراءة قائمة الموديلات", models: [] as any[] };
+    const models = (out.data || out.models || []).map((m: any) => ({ id: m.id || m.name, name: m.name || m.id }));
+    return { ok: true, status: 200, models };
+  } catch (e) { return { ok: false, status: 0, error: (e as Error).message, models: [] as any[] } }
+}
+
 async function chat(pick: any, apiKey: string, body: any) {
   const model = String(pick.model || DEFAULTS[pick.provider] || "");
   const msgs = messagesOf(body);
@@ -45,12 +64,24 @@ async function chat(pick: any, apiKey: string, body: any) {
   if (pick.provider === "gemini") {
     const sys = msgs.filter(m => m.role === "system").map(m => m.content).join("\n\n");
     const contents = msgs.filter(m => m.role !== "system").map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } }) });
-    const out = await r.json();
-    if (!r.ok) return response({ error: out.error?.message || "رفض Gemini الطلب", provider: "gemini" }, r.status);
-    const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
-    return response({ answer: text, provider: "gemini", model, usage: out.usageMetadata || null });
+    const candidates: string[] = [model].filter(Boolean);
+    try { const listed = await listModels("gemini", apiKey, ""); for (const mm of (listed.models || [])) { const id = String(mm.id); if (id.includes("flash") && !candidates.includes(id)) candidates.push(id); } } catch (_) {}
+    if (!candidates.length) { try { const l2 = await listModels("gemini", apiKey, ""); for (const mm of (l2.models || [])) candidates.push(String(mm.id)); } catch (_) {} }
+    let lastErr = { status: 400, msg: "الموديل غير متاح" };
+    for (const m of candidates) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents, generationConfig: { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) } }) });
+      const out = await r.json();
+      if (r.ok) {
+        const text = (out.candidates || []).flatMap((c: any) => (c.content?.parts || []).map((p: any) => p.text || "")).join("\n").trim();
+        return response({ answer: text, provider: "gemini", model: m, usage: out.usageMetadata || null });
+      }
+      lastErr = { status: r.status, msg: out.error?.message || "رفض Gemini الطلب" };
+      const _ml = String(lastErr.msg).toLowerCase();
+      const _modelIssue = r.status === 404 || /not found|not supported|does not support|unsupported|invalid model|not available|unsupported model/.test(_ml);
+      if (!_modelIssue) break;
+    }
+    return response({ error: lastErr.msg + " (الموديل المطلوب: " + model + ")", provider: "gemini", tried: candidates.slice(0, 8) }, lastErr.status);
   }
   const base = pick.provider === "custom" ? String(pick.base_url || "").replace(/\/+$/, "") : BASE[pick.provider];
   if (!base) return response({ error: "أضف رابط الخدمة (Base URL) لهذا المزود في الإعدادات" }, 400);
@@ -90,14 +121,22 @@ Deno.serve(async req => {
       await admin.from("ai_provider_keys").update({ is_active: true }).eq("owner_id", user.id).eq("provider", wanted);
       return response({ ok: true, provider: wanted });
     }
+    if (action === "models") {
+      const wanted = String(body.provider || "");
+      const row = wanted ? keys.find((k: any) => k.provider === wanted) : (keys.find((k: any) => k.is_active) || keys[0]);
+      if (!row) return response({ error: "لا يوجد مزود محفوظ" }, 400);
+      const apiKey = await decrypt(row);
+      const res = await listModels(row.provider, apiKey, row.base_url || "");
+      return response({ provider: row.provider, ...res }, res.ok ? 200 : (res.status || 400));
+    }
     const pick = body.provider ? keys.find((k: any) => k.provider === body.provider) : (keys.find((k: any) => k.is_active) || keys[0]);
-    if (!pick) return response({ error: "لا يوجد مزود مفعّل" }, 400);
     if (!pick) return response({ error: "هذا المزود غير محفوظ في حسابك" }, 400);
     const apiKey = await decrypt(pick);
     const started = Date.now();
     const res = action === "embed" ? await embed(pick, apiKey, body) : await chat(pick, apiKey, body);
     try {
       const payload = await res.clone().json();
+      if (payload.error) { try { await admin.from("audit_logs").insert({ owner_id: user.id, action: "ai_provider_error", table_name: "ai_provider_keys", actor_id: user.id, actor_email: user.email || null, details: { provider: pick.provider, model: String(pick.model || DEFAULTS[pick.provider] || ""), status: res.status, error: String(payload.error).slice(0, 500) } }); } catch (_) { /* logging must never break the reply */ } }
       await admin.from("ai_interactions").insert({ owner_id: user.id, provider: pick.provider, model: String(pick.model || DEFAULTS[pick.provider] || ""), prompt_length: String(body.message || "").length, response_length: String(payload.answer || "").length });
     } catch (_) { /* logging must never break the reply */ }
     return res;
