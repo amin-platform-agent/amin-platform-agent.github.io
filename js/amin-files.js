@@ -115,9 +115,54 @@ async function openPreview(attId){
  }catch(x){box.innerHTML=`<p class="message">${esc(x.message)}</p>`}
 }
 
+async function downloadBuffer(path){
+ const url=await signedUrl(path);const r=await fetch(url);if(!r.ok)throw new Error("تعذر تنزيل الملف");
+ return r.arrayBuffer();
+}
+function loadScript(src){
+ return new Promise((res,rej)=>{
+  const found=document.querySelector(`script[src="${src}"]`);
+  if(found)return res();
+  const s=document.createElement("script");s.src=src;s.async=true;
+  s.onload=()=>res();s.onerror=()=>rej(new Error("تعذر تحميل أداة القراءة — اتأكد من النت"));
+  document.head.appendChild(s);
+ });
+}
+const PDFJS="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+async function pdfText(buf){
+ await loadScript(PDFJS+"pdf.min.js");
+ const pdfjs=window.pdfjsLib;
+ if(!pdfjs)throw new Error("أداة قراءة PDF مش متاحة");
+ try{pdfjs.GlobalWorkerOptions.workerSrc=PDFJS+"pdf.worker.min.js"}catch(e){}
+ const doc=await pdfjs.getDocument({data:new Uint8Array(buf)}).promise;
+ const pages=Math.min(doc.numPages,25);
+ let out=[];
+ for(let i=1;i<=pages;i++){
+  const page=await doc.getPage(i);
+  const tc=await page.getTextContent();
+  out.push(tc.items.map(x=>x.str||"").join(" "));
+  if(out.join(" ").length>20000)break;
+ }
+ return out.join("\n").slice(0,20000).trim();
+}
+async function docxText(buf){
+ await loadScript("https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js");
+ if(!window.mammoth)throw new Error("أداة قراءة Word مش متاحة");
+ const r=await window.mammoth.extractRawText({arrayBuffer:buf});
+ return String(r&&r.value||"").slice(0,20000).trim();
+}
 async function extractText(a){
  const mime=String(a.mime_type||"");
- if(TEXTY.test(mime)||EXT_TEXT.test(a.file_name)){const t=await downloadText(a.object_path);return t.slice(0,20000)}
+ const name=String(a.file_name||"");
+ if(TEXTY.test(mime)||EXT_TEXT.test(name)){const t=await downloadText(a.object_path);return t.slice(0,20000)}
+ if(/pdf/i.test(mime)||/\.pdf$/i.test(name)){
+  try{return await pdfText(await downloadBuffer(a.object_path))}
+  catch(e){return ""}
+ }
+ if(/wordprocessingml|msword|docx/i.test(mime)||/\.docx$/i.test(name)){
+  try{return await docxText(await downloadBuffer(a.object_path))}
+  catch(e){return ""}
+ }
  return "";
 }
 
@@ -140,7 +185,7 @@ async function analyze(attId){
    if(m){const j=JSON.parse(m[0]);summary=j.summary||summary;tags=Array.isArray(j.tags)?j.tags:tags;if(j.importance)var imp=Number(j.importance)}
    else summary=summary||raw.slice(0,500);
   }else{
-   note="النوع ده مش بيتقرأ كنص في المتصفح (زي PDF أو Word)، فالتحليل بالـAI محتاج استخراج نص — بيتسجل الملخص اليدوي فقط.";
+   note="مش قدرت أستخرج نص من الملف ده. لو PDF سكانر (صورة) أو ملف Word قديم بصيغة .doc، حوّله لـ PDF فيه نص أو .docx وجرّب تاني.";
   }
   const payload={owner_id:user.id,attachment_id:attId,title:a.file_name,extracted_text:text||null,summary:summary||null,tags:tags,importance:(typeof imp!=="undefined"?imp:(doc?doc.importance:3)),project_id:a.project_id||null};
   if(doc)await patchRow("documents",doc.id,payload);else await insertRow("documents",payload);
