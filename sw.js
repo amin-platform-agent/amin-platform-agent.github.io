@@ -1,5 +1,5 @@
-const CACHE="amin-shell-v3.7.1";
-const SHELL=["/","/index.html","/styles.css?v=3.7.1","/js/amin-agents.js?v=3.7.1","/js/amin-ai.js?v=3.7.1","/js/amin-calendar-pro.js?v=3.7.1","/js/amin-files.js?v=3.7.1","/js/amin-knowledge.js?v=3.7.1","/js/amin-platform.js?v=3.7.1","/js/amin-reports.js?v=3.7.1","/js/amin-security.js?v=3.7.1","/js/amin-tasks.js?v=3.7.1","/js/amin-time.js?v=3.7.1","/app.js?v=3.7.1","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
+const CACHE="amin-shell-v3.8.0";
+const SHELL=["/","/index.html","/styles.css?v=3.8.0","/js/amin-agents.js?v=3.8.0","/js/amin-ai.js?v=3.8.0","/js/amin-calendar-pro.js?v=3.8.0","/js/amin-files.js?v=3.8.0","/js/amin-knowledge.js?v=3.8.0","/js/amin-notify.js?v=3.8.0","/js/amin-platform.js?v=3.8.0","/js/amin-reports.js?v=3.8.0","/js/amin-security.js?v=3.8.0","/js/amin-tasks.js?v=3.8.0","/js/amin-time.js?v=3.8.0","/app.js?v=3.8.0","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  const keys=await caches.keys();
@@ -25,5 +25,21 @@ self.addEventListener("fetch",e=>{
    if(req.mode==="navigate"){const shell=await caches.match("/index.html");if(shell)return shell}
    return Response.error();
   }
+ })());
+});
+
+self.addEventListener("push",e=>{
+ let d={};
+ try{d=e.data?e.data.json():{}}catch(err){d={title:"AMIN",body:e.data?e.data.text():""}}
+ const title=d.title||"AMIN";
+ e.waitUntil(self.registration.showNotification(title,{body:d.body||"",icon:"/icon-192.png",badge:"/icon-192.png",tag:d.tag||"amin",data:{url:d.url||"/"},dir:"rtl",lang:"ar"}));
+});
+self.addEventListener("notificationclick",e=>{
+ e.notification.close();
+ const url=(e.notification.data&&e.notification.data.url)||"/";
+ e.waitUntil((async()=>{
+  const cs=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  for(const c of cs){try{await c.focus();c.postMessage({type:"amin-nav",url});return}catch(err){}}
+  await self.clients.openWindow(url);
  })());
 });

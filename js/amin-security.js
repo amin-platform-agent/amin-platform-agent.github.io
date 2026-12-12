@@ -113,10 +113,11 @@ function syncInfo(){
 /* ---------- الصفحة ---------- */
 function renderSecurity(c){
  c.innerHTML=`<div class="section-head"><h2>الأمان والبيانات</h2></div>
-  ${tabBar("sec-tabs",[["rls","فحص الحماية"],["mfa","مصادقة ثنائية"],["audit","سجل التدقيق"],["backup","نسخ احتياطي"],["sync","المزامنة"]],S.tab)}
+  ${tabBar("sec-tabs",[["rls","فحص الحماية"],["mfa","مصادقة ثنائية"],["audit","سجل التدقيق"],["backup","نسخ احتياطي"],["sync","المزامنة"],["notify","الإشعارات"]],S.tab)}
   <div id="sec-body"></div>`;
  c.querySelectorAll("#sec-tabs [data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;renderSecurity(c)});
  const body=$("#sec-body");
+ if(S.tab==="notify"){body.innerHTML=AMIN.notify.panel();AMIN.notify.mountPanel(body);return}
  if(S.tab==="rls"){
   body.innerHTML=`<div class="panel"><div class="section-head"><h3>فحص سياسات الوصول</h3><button id="rls-run">شغّل الفحص</button></div>
    <p class="muted small-note">الفحص بيحاول قراءة/كتابة جداول حساسة بنفس صلاحيات المستخدم الحالي — أي وصول غير متوقع بيظهر هنا فورًا.</p>
