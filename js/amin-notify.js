@@ -28,7 +28,7 @@ async function enable(){
  if(!supported())throw new Error("المتصفح ده مش بيدعم الإشعارات. على الآيفون لازم تضيف التطبيق للشاشة الرئيسية الأول");
  if(!VAPID_PUBLIC||VAPID_PUBLIC.indexOf("__")===0)throw new Error("مفتاح الإشعارات لسه مش مضبوط");
  const perm=await Notification.requestPermission();
- if(perm!=="granted")throw new Error("من غير إذن الإشعارات مش هينفع أبعتلك تنبيه");
+ if(perm!=="granted")throw new Error(perm==="denied"?"الإشعارات مرفوضة من إعدادات المتصفح. افتح إعدادات الموقع في المتصفح واسمح بالإشعارات، وبعدها جرّب تاني":"من غير إذن الإشعارات مش هينفع أبعتلك تنبيه");
  const reg=await swReady();
  if(!reg)throw new Error("خدمة الخلفية مش جاهزة، جرّب تحديث الصفحة");
  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64urlToU8(VAPID_PUBLIC)});
