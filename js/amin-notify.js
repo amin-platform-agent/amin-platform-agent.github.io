@@ -13,8 +13,10 @@ function b64urlToU8(s){
 function supported(){return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window}
 async function swReady(){
  if(!("serviceWorker" in navigator))return null;
- const reg=await navigator.serviceWorker.getRegistration();
- return reg||await navigator.serviceWorker.ready;
+ const existing=await navigator.serviceWorker.getRegistration();
+ if(existing)return existing;
+ try{await navigator.serviceWorker.register("/sw.js")}catch(e){}
+ return await Promise.race([navigator.serviceWorker.ready,new Promise(r=>setTimeout(()=>r(null),8000))]);
 }
 async function currentSub(){
  try{const r=await swReady();if(!r)return null;return await r.pushManager.getSubscription()}catch(e){return null}
@@ -50,9 +52,12 @@ async function sendTest(){
 }
 async function status(){
  if(!supported())return {on:false,supported:false,text:"المتصفح ده مش بيدعم الإشعارات"};
- const sub=await currentSub();
  const perm=(typeof Notification!=="undefined")?Notification.permission:"default";
- return {on:!!sub,supported:true,permission:perm,text:sub?"الإشعارات مفعّلة على الجهاز ده":"الإشعارات مش مفعّلة"};
+ let sub=null;
+ try{const reg=await navigator.serviceWorker.getRegistration();if(reg)sub=await reg.pushManager.getSubscription()}catch(e){}
+ const on=!!sub&&perm==="granted";
+ const text=on?"الإشعارات مفعّلة على الجهاز ده":(perm==="denied"?"الإشعارات مرفوضة من إعدادات المتصفح":"الإشعارات مش مفعّلة");
+ return {on,supported:true,permission:perm,text};
 }
 async function toggle(){
  try{
