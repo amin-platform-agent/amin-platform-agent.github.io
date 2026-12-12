@@ -1,11 +1,11 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.8.4";
+const APP_VERSION = "3.9.0";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
-const pages=[["overview","نظرة عامة"],["tasks","المهام"],["projects","المشاريع"],["followups","المتابعات"],["ideas","الأفكار"],["activity","سجل النشاط"],["week","الأسبوع"],["ai","AMIN AI"],["settings","إعدادات API"],["calendar","التقويم"],["backup","النسخ الاحتياطي"],["users","المستخدمون"]];
+const pages=[["home","الرئيسية"],["tasks","المهام"],["remember","ذكرني"],["ideas","الأفكار"],["calendar","التقويم"],["users","الإيميلات"],["prefs","الإعدادات"],["dev","التطوير"]];
 const STATUS_AR={active:"نشط",paused:"متوقف مؤقتًا",completed:"مكتمل",new:"جديدة",in_progress:"قيد التنفيذ",waiting:"بانتظار الرد",cancelled:"ملغاة",needs_response:"تحتاج ردًا",scheduled:"مجدولة",inbox:"واردة",review:"قيد الدراسة",converted:"تم تحويلها"};
 const PRIORITY_AR={critical:"حرجة",high:"عالية",medium:"متوسطة",low:"منخفضة"};
 const PRIORITY_WEIGHT={critical:0,high:1,medium:2,low:3};
@@ -52,7 +52,7 @@ AMIN.humanize=humanize;AMIN.arVal=arVal;
 
 function regPage(id,title,fn){AMIN.pages[id]={title,render:fn};if(!pages.some(p=>p[0]===id))pages.push([id,title]);}
 let isOwner=false, authMode="login";
-let token=null, refreshToken=null, user=null, current="overview", cache=emptyCache(), lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
+let token=null, refreshToken=null, user=null, current="home", cache=emptyCache(), lastSync=null, taskFilters={status:"all",priority:"all",sort:"priority"}, calMonth=new Date(), deferredInstall=null;
 
 function authStore(){try{return JSON.parse(sessionStorage.getItem(SESSION_KEY)||"null")}catch{return null}}
 function saveSession(d){const s={token:d.access_token,refresh_token:d.refresh_token||refreshToken,expires_at:d.expires_at,user:d.user||user};sessionStorage.setItem(SESSION_KEY,JSON.stringify(s));token=s.token;refreshToken=s.refresh_token;user=s.user}
@@ -262,7 +262,8 @@ function renderUsers(c){
  }).catch(e=>{const box=$("#users-list");if(box)box.innerHTML=`<div class="panel">تعذر تحميل الحسابات: ${esc(e.message)}</div>`});
 }
 function buildNav(){
- const navPages=pages.filter(([id])=>id!=="users"||isOwner);
+ const order=(window.AMIN_NAV||pages.map(p=>p[0]));
+ const navPages=pages.filter(([id])=>(id!=="users"||isOwner)).slice().sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
  const html=navPages.map(([id,n])=>`<button class="nav-btn ${id===current?"active":""}" data-page="${id}">${n}</button>`).join("");
  $("#side-nav").innerHTML=html;
  $("#mobile-nav").innerHTML=html+`<button class="nav-btn" id="mobile-logout">خروج</button>`;
