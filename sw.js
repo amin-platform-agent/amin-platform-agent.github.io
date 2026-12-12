@@ -1,5 +1,5 @@
-const CACHE="amin-shell-v3.9.0";
-const SHELL=["/","/index.html","/styles.css?v=3.9.0","/js/amin-agents.js?v=3.9.0","/js/amin-ai.js?v=3.9.0","/js/amin-calendar-pro.js?v=3.9.0","/js/amin-cmdk.js?v=3.9.0","/js/amin-files.js?v=3.9.0","/js/amin-knowledge.js?v=3.9.0","/js/amin-notify.js?v=3.9.0","/js/amin-platform.js?v=3.9.0","/js/amin-prefs.js?v=3.9.0","/js/amin-remember.js?v=3.9.0","/js/amin-reports.js?v=3.9.0","/js/amin-security.js?v=3.9.0","/js/amin-shell.js?v=3.9.0","/js/amin-tasks.js?v=3.9.0","/js/amin-time.js?v=3.9.0","/app.js?v=3.9.0","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
+const CACHE="amin-shell-v3.9.1";
+const SHELL=["/","/index.html","/styles.css?v=3.9.1","/js/amin-agents.js?v=3.9.1","/js/amin-ai.js?v=3.9.1","/js/amin-calendar-pro.js?v=3.9.1","/js/amin-cmdk.js?v=3.9.1","/js/amin-files.js?v=3.9.1","/js/amin-knowledge.js?v=3.9.1","/js/amin-notify.js?v=3.9.1","/js/amin-platform.js?v=3.9.1","/js/amin-prefs.js?v=3.9.1","/js/amin-remember.js?v=3.9.1","/js/amin-reports.js?v=3.9.1","/js/amin-security.js?v=3.9.1","/js/amin-shell.js?v=3.9.1","/js/amin-tasks.js?v=3.9.1","/js/amin-time.js?v=3.9.1","/app.js?v=3.9.1","/manifest.webmanifest","/robots.txt","/amin-profile.webp","/icon-192.png","/icon-512.png"];
 self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
  const keys=await caches.keys();

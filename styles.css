@@ -258,3 +258,19 @@ span.prio.prio-critical,span.prio.prio-high,span.prio.prio-medium,span.prio.prio
 
 .model-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .model-row select{flex:1;min-width:180px}
+
+/* ---------- v3.9.0: ideas cards + calendar dots ---------- */
+.idea-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.idea-card{background:linear-gradient(145deg,#191927,#101019);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.idea-top{display:flex;justify-content:space-between;align-items:center}
+.idea-card b{font-size:15px;line-height:1.6}
+.idea-card p{margin:0;color:var(--muted);font-size:13px;line-height:1.8;white-space:pre-wrap}
+.idea-card .toolbar{margin:6px 0 0}
+.cal-dots{display:flex;gap:3px;justify-content:center;margin-top:2px}
+.cal-dot{width:6px;height:6px;border-radius:50%;display:inline-block;background:#51416e}
+.cal-dot.dot-task{background:#a78bfa}
+.cal-dot.dot-event{background:#55d6a0}
+.cal-dot.dot-follow{background:#f4bd63}
+.cal-dot.dot-other{background:#7cc4ff}
+@media(max-width:900px){.idea-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.idea-grid{grid-template-columns:1fr}}

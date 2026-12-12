@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.9.0";
+const APP_VERSION = "3.9.1";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -263,7 +263,7 @@ function renderUsers(c){
 }
 function buildNav(){
  const order=(window.AMIN_NAV||pages.map(p=>p[0]));
- const navPages=pages.filter(([id])=>(id!=="users"||isOwner)).slice().sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
+ const navPages=order.filter(id=>id!=="users"||isOwner).map(id=>pages.find(p=>p[0]===id)).filter(Boolean);
  const html=navPages.map(([id,n])=>`<button class="nav-btn ${id===current?"active":""}" data-page="${id}">${n}</button>`).join("");
  $("#side-nav").innerHTML=html;
  $("#mobile-nav").innerHTML=html+`<button class="nav-btn" id="mobile-logout">خروج</button>`;
@@ -382,10 +382,7 @@ function render(){
   c.innerHTML=`<div class="panel"><form id="new-follow" class="form-grid"><input name="subject" placeholder="موضوع المتابعة" required><input name="contact_name" placeholder="جهة المتابعة"><input name="next_date" type="date" title="يوم/شهر/سنة" aria-label="يوم/شهر/سنة"><select name="status"><option value="waiting">بانتظار الرد</option><option value="needs_response">تحتاج ردًا مني</option><option value="scheduled">مجدولة</option><option value="completed">مكتملة</option></select><p class="muted date-hint">التاريخ بصيغة يوم/شهر/سنة (مثال: 25/12/2026)</p><button>إضافة متابعة</button></form></div>${due.length?`<div class="panel"><b>${due.length} متابعة مستحقة أو متأخرة</b></div>`:""}${recordTable(cache.followups,"followup",["subject","contact_name","status","next_date"])}`;
   $("#new-follow").onsubmit=async e=>{e.preventDefault();try{await request("followups","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة متابعة","followup");await refresh();toast("تمت الإضافة")}catch(x){toast(x.message)}};
  }
- else if(current==="ideas"){
-  c.innerHTML=`<div class="panel"><form id="new-idea" class="form-grid"><input name="title" placeholder="عنوان الفكرة" required><select name="status"><option value="inbox">واردة</option><option value="review">قيد الدراسة</option><option value="converted">تم تحويلها</option></select><textarea name="description" placeholder="تفاصيل الفكرة"></textarea><button>حفظ الفكرة</button></form></div>${recordTable(cache.ideas,"idea",["title","status","created_at"],true)}`;
-  $("#new-idea").onsubmit=async e=>{e.preventDefault();try{await request("ideas","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة")}catch(x){toast(x.message)}};
- }
+ else if(current==="ideas"){ renderIdeas(c) }
  else if(current==="users"){ renderUsers(c) }
  else if(current==="activity"){
   c.innerHTML=`<div class="section-head"><h2>آخر العمليات المسجلة</h2></div>${simpleTable(cache.activity_logs,["action","entity_type","created_at"])}`;
@@ -518,7 +515,8 @@ function calendarItems(){
  const rows=[
   ...cache.tasks.filter(x=>x.due_date).map(x=>({date:x.due_date,title:x.title,type:"مهمة",status:x.status})),
   ...cache.projects.filter(x=>x.due_date).map(x=>({date:x.due_date,title:x.name,type:"مشروع",status:x.status})),
-  ...cache.followups.filter(x=>x.next_date).map(x=>({date:x.next_date,title:x.subject,type:"متابعة",status:x.status}))
+  ...cache.followups.filter(x=>x.next_date).map(x=>({date:x.next_date,title:x.subject,type:"متابعة",status:x.status})),
+  ...(cache.events||[]).filter(x=>x.starts_at).map(x=>({date:String(x.starts_at).slice(0,10),title:x.title,type:"موعد",status:x.status||"scheduled"}))
  ];
  return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
@@ -534,9 +532,11 @@ function renderCalendar(c){
  for(let d=1;d<=days;d++){
   const key=`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
   const list=byDate[key]||[];
-  cells+=`<button type="button" class="cal-cell ${key===today?"today":""} ${list.length?"has-items":""}" data-cal-day="${key}"><span>${d}</span>${list.length?`<small>${list.length}</small>`:""}</button>`;
+  const kinds=[...new Set(list.map(x=>x.type))];
+  const dots=kinds.map(t=>`<i class="cal-dot dot-${t==="موعد"?"event":t==="مهمة"?"task":t==="متابعة"?"follow":"other"}"></i>`).join("");
+  cells+=`<button type="button" class="cal-cell ${key===today?"today":""} ${list.length?"has-items":""}" data-cal-day="${key}"><span>${d}</span>${list.length?`<small>${list.length}</small><span class="cal-dots">${dots}</span>`:""}</button>`;
  }
- c.innerHTML=`<div class="section-head"><h2>التقويم</h2></div><div class="panel"><div class="cal-head"><button type="button" id="cal-prev">‹</button><b>${first.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})}</b><button type="button" id="cal-next">›</button></div><div class="cal-grid">${heads.map(h=>`<div class="cal-head-cell">${h}</div>`).join("")}${cells}</div><p class="muted">الأرقام الصغيرة تعني عدد المواعيد المسجلة في اليوم. اضغط على اليوم لعرض التفاصيل.</p></div><div id="cal-day"></div>`;
+ c.innerHTML=`<div class="section-head"><h2>التقويم</h2></div><div class="panel"><div class="cal-head"><button type="button" id="cal-prev">‹</button><b>${first.toLocaleDateString("ar-EG",{month:"long",year:"numeric"})}</b><button type="button" id="cal-next">›</button></div><div class="cal-grid">${heads.map(h=>`<div class="cal-head-cell">${h}</div>`).join("")}${cells}</div><p class="muted">الأرقام الصغيرة تعني عدد العناصر في اليوم. النقط الملوّنة: <i class="cal-dot dot-task"></i> مهمة · <i class="cal-dot dot-event"></i> موعد · <i class="cal-dot dot-follow"></i> متابعة. اضغط على اليوم لعرض التفاصيل.</p></div><div id="cal-day"></div>`;
  $("#cal-prev").onclick=()=>{calMonth=new Date(y,m-1,1);renderCalendar(c)};
  $("#cal-next").onclick=()=>{calMonth=new Date(y,m+1,1);renderCalendar(c)};
  c.querySelectorAll("[data-cal-day]").forEach(b=>b.onclick=()=>{
@@ -545,6 +545,72 @@ function renderCalendar(c){
  });
 }
 
+function renderIdeas(c){
+ const list=[...(cache.ideas||[])].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
+ const card=i=>`<article class="idea-card">
+   <div class="idea-top"><span class="pill">${esc(label(STATUS_AR,i.status))}</span><small>${esc(relTime(i.created_at))}</small></div>
+   <b>${esc(i.title)}</b>
+   ${i.description?`<p>${esc(i.description)}</p>`:""}
+   <div class="toolbar">
+    <button type="button" class="ghost-btn tiny" data-idea-dev="${esc(i.id)}">✨ طوّرها بالـAI</button>
+    <button type="button" class="ghost-btn tiny" data-idea-edit="${esc(i.id)}">تعديل</button>
+    <button type="button" class="danger-btn tiny" data-idea-del="${esc(i.id)}">حذف</button>
+   </div>
+  </article>`;
+ c.innerHTML=`<div class="section-head"><h2>الأفكار</h2><span class="pill">${list.length} فكرة</span></div>
+  <p class="muted">اكتب الفكرة زي ما جت في بالك، وبعدها دوس «طوّرها بالـAI» وهو يحوّلها لخطوات تنفذها وتقدر تضيفها مهام بضغطة.</p>
+  <div class="panel"><form id="new-idea" class="form-grid">
+   <input name="title" placeholder="عنوان الفكرة" required maxlength="200">
+   <select name="status"><option value="inbox">واردة</option><option value="review">قيد الدراسة</option><option value="converted">تم تحويلها</option></select>
+   <textarea name="description" placeholder="تفاصيل الفكرة (اختياري)"></textarea>
+   <button type="submit">حفظ الفكرة</button></form></div>
+  <div id="idea-list">${list.length?`<div class="idea-grid">${list.map(card).join("")}</div>`:`<div class="empty">لسه مفيش أفكار — اكتب أول فكرة فوق</div>`}</div>`;
+ $("#new-idea").onsubmit=async e=>{
+  e.preventDefault();
+  try{await request("ideas","POST",{...cleanForm(e),owner_id:user.id});await logActivity("إضافة فكرة","idea");await refresh();toast("تم حفظ الفكرة");renderIdeas(c)}catch(x){toast(x.message)}
+ };
+ const box=$("#idea-list");
+ box.querySelectorAll("[data-idea-del]").forEach(b=>b.onclick=async()=>{
+  if(!confirm("تأكيد حذف الفكرة؟"))return;
+  try{await request(`ideas?id=eq.${b.dataset.ideaDel}`,"DELETE");await refresh();toast("تم الحذف");renderIdeas(c)}catch(x){toast(x.message)}
+ });
+ box.querySelectorAll("[data-idea-edit]").forEach(b=>b.onclick=()=>{
+  const i=(cache.ideas||[]).find(x=>x.id===b.dataset.ideaEdit);if(!i)return;
+  openSheet("تعديل الفكرة",`<form id="idea-edit" class="form-grid">
+   <input name="title" value="${esc(i.title)}" required><select name="status">${[["inbox","واردة"],["review","قيد الدراسة"],["converted","تم تحويلها"]].map(([k,t])=>`<option value="${k}" ${i.status===k?"selected":""}>${t}</option>`).join("")}</select>
+   <textarea name="description">${esc(i.description||"")}</textarea><button type="submit">حفظ</button></form>`);
+  $("#idea-edit").onsubmit=async e=>{
+   e.preventDefault();
+   try{await patchRow("ideas",i.id,{...cleanForm(e)},i.rev);closeSheet();await refresh();toast("تم التعديل");renderIdeas(c)}catch(x){toast(x.message)}
+  };
+ });
+ box.querySelectorAll("[data-idea-dev]").forEach(b=>b.onclick=()=>developIdea(b.dataset.ideaDev,c));
+}
+async function developIdea(id,host){
+ const idea=(cache.ideas||[]).find(x=>x.id===id);if(!idea)return;
+ openSheet("المساعد بيطوّر الفكرة",`<div id="idea-out" class="muted">جارٍ التفكير…</div>`);
+ const out=$("#idea-out");
+ try{
+  const res=await aiCall({action:"chat",json:true,max_tokens:900,message:`أنت مساعد تنفيذي عملي. الفكرة: "${idea.title}"\nالتفاصيل: ${idea.description||"لا يوجد"}\nحوّلها لخطة تنفيذ قصيرة. أعد JSON فقط بالشكل: {"summary":"سطرين","steps":["خطوة قابلة للتنفيذ","..."],"risks":["خطر محتمل"]} بحيث الخطوات من 3 لـ6 وكل خطوة تبدأ بفعل.`});
+  const raw=String(res.answer||res.text||res.content||"");
+  const j=aiJSON(raw);
+  if(!j||!Array.isArray(j.steps)||!j.steps.length)throw new Error("المساعد مرجّعش خطة واضحة، جرّب تاني");
+  const steps=j.steps.slice(0,6).map(x=>typeof x==="string"?x:String(x.title||x.step||"")).filter(Boolean);
+  out.innerHTML=`${j.summary?`<p>${esc(j.summary)}</p>`:""}
+   <h4>خطوات التنفيذ</h4><ol class="week-list">${steps.map(x=>`<li>${esc(x)}</li>`).join("")}</ol>
+   ${Array.isArray(j.risks)&&j.risks.length?`<h4>خاطر تستاهل الانتباه</h4><ul class="week-list">${j.risks.slice(0,3).map(x=>`<li>${esc(String(x))}</li>`).join("")}</ul>`:""}
+   <div class="toolbar"><button type="button" id="idea-to-tasks">حوّلها لمهام</button><button type="button" class="ghost-btn" id="idea-dev-close">إغلاق</button></div>`;
+  $("#idea-dev-close").onclick=()=>closeSheet();
+  $("#idea-to-tasks").onclick=async e=>{
+   e.target.disabled=true;e.target.textContent="جارٍ الإضافة…";
+   try{
+    for(const st of steps){await insertRow("tasks",{owner_id:user.id,title:`${String(idea.title).slice(0,60)} — ${st}`.slice(0,200),status:"new",priority:"medium",description:`من فكرة: ${idea.title}`})}
+    await patchRow("ideas",idea.id,{status:"converted"},idea.rev);
+    await refresh();closeSheet();toast(`تمت إضافة ${steps.length} مهمة`);if(host)renderIdeas(host);
+   }catch(x){toast(x.message);e.target.disabled=false;e.target.textContent="حوّلها لمهام"}
+  };
+ }catch(e){out.innerHTML=`<p class="message">${esc(e.message)}</p>`}
+}
 function applyPageSearch(value){
  const q=String(value||"").trim().toLocaleLowerCase("ar");
  document.querySelectorAll("#content [data-search]").forEach(el=>{el.classList.toggle("search-hidden",!!q&&!el.dataset.search.toLocaleLowerCase("ar").includes(q))});
