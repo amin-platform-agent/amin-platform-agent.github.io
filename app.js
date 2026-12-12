@@ -1,7 +1,7 @@
 /* AMIN v2.3 — configure these two values from your Supabase project settings. Never use a service_role key here. */
 const SUPABASE_URL = "https://jvbbqakeaylfyqstuetd.supabase.co"; // https://YOUR-PROJECT.supabase.co
 const SUPABASE_ANON_KEY = "sb_publishable_5IzoGr5yC_KH-1SeNNuLdA_gwN0-4ds"; // public anon key; protect tables with RLS
-const APP_VERSION = "3.9.1";
+const APP_VERSION = "3.9.2";
 const SESSION_KEY = "amin_session";
 const ADMIN_FN = SUPABASE_URL + "/functions/v1/admin-users";
 const $ = (s)=>document.querySelector(s);
@@ -732,7 +732,7 @@ $("#back-login").onclick=()=>setAuthMode("login");
 $("#password").addEventListener("keydown",e=>{if(e.key==="Enter")login()});
 $("#logout").onclick=async()=>{
  try{await fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_ANON_KEY,Authorization:`Bearer ${token}`}})}catch{}
- clearSession();isOwner=false;current="overview";cache=emptyCache();
+ clearSession();isOwner=false;current="home";cache=emptyCache();
  $("#app").classList.add("hidden");$("#auth").classList.remove("hidden");setAuthMode("login");
 };
 window.addEventListener("online",()=>{offline(false);refresh()});
